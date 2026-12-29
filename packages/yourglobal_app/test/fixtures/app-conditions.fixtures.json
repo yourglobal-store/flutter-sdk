@@ -1,0 +1,29 @@
+{
+ "$comment": "Rules, facts and what each rule must answer. The backend and the dashboard are tested against the same cases.",
+ "facts": {
+  "ann": {"country": "NL", "locale": "nl", "platform": "ios", "app_version": "1.10.2", "plan_state": "active", "plan": "plus", "spent_eur": 14.97, "purchases": 3, "signed_in": true, "attributes.role": "agent"},
+  "bob": {"country": "US", "platform": "android", "app_version": "1.9", "spent_eur": 0, "purchases": 0, "signed_in": false}
+ },
+ "cases": [
+  {"name": "a country", "who": "ann", "when": {"field": "country", "op": "is", "value": "NL"}, "want": true},
+  {"name": "one of some countries", "who": "bob", "when": {"field": "country", "op": "in", "value": ["NL", "BE"]}, "want": false},
+  {"name": "none of some countries", "who": "bob", "when": {"field": "country", "op": "not_in", "value": ["NL", "BE"]}, "want": true},
+  {"name": "letters count as written", "who": "ann", "when": {"field": "country", "op": "is", "value": "nl"}, "want": false},
+  {"name": "1.10 is after 1.9", "who": "ann", "when": {"field": "app_version", "op": "gt", "value": "1.9"}, "want": true},
+  {"name": "1.9 is 1.9.0", "who": "bob", "when": {"field": "app_version", "op": "is", "value": "1.9.0"}, "want": true},
+  {"name": "1.9 is not after 1.10", "who": "bob", "when": {"field": "app_version", "op": "gte", "value": "1.10"}, "want": false},
+  {"name": "a number at its edge", "who": "ann", "when": {"field": "spent_eur", "op": "gte", "value": 14.97}, "want": true},
+  {"name": "zero is a number that is known", "who": "bob", "when": {"field": "spent_eur", "op": "known"}, "want": true},
+  {"name": "nobody knows bob's plan", "who": "bob", "when": {"field": "plan_state", "op": "is", "value": "active"}, "want": false},
+  {"name": "an unknown plan is not active", "who": "bob", "when": {"field": "plan_state", "op": "is_not", "value": "active"}, "want": true},
+  {"name": "an unknown plan is missing", "who": "bob", "when": {"field": "plan_state", "op": "missing"}, "want": true},
+  {"name": "a flag", "who": "bob", "when": {"field": "signed_in", "op": "is", "value": false}, "want": true},
+  {"name": "the app's own attribute", "who": "ann", "when": {"field": "attributes.role", "op": "contains", "value": "gen"}, "want": true},
+  {"name": "an attribute bob has not", "who": "bob", "when": {"field": "attributes.role", "op": "is", "value": "agent"}, "want": false},
+  {"name": "all of them", "who": "ann", "when": {"all": [{"field": "country", "op": "is", "value": "NL"}, {"field": "purchases", "op": "gt", "value": 2}]}, "want": true},
+  {"name": "all but one", "who": "ann", "when": {"all": [{"field": "country", "op": "is", "value": "NL"}, {"field": "purchases", "op": "gt", "value": 3}]}, "want": false},
+  {"name": "any of them", "who": "bob", "when": {"any": [{"field": "country", "op": "is", "value": "NL"}, {"field": "platform", "op": "is", "value": "android"}]}, "want": true},
+  {"name": "not, inside all", "who": "bob", "when": {"all": [{"field": "platform", "op": "is", "value": "android"}, {"not": {"field": "plan_state", "op": "is", "value": "active"}}]}, "want": true},
+  {"name": "a field nobody has heard of", "who": "ann", "when": {"field": "shoe_size", "op": "is", "value": "42"}, "want": false}
+ ]
+}

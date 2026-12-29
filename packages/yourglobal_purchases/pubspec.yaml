@@ -1,0 +1,54 @@
+name: yourglobal_purchases
+description: >-
+  Sell subscriptions and in-app purchases in your Flutter app. Design the paywall in the yourglobal.store
+  dashboard and change it without an app update.
+version: 0.2.0
+homepage: https://yourglobal.store/app-backend
+repository: https://github.com/yourglobal-store/flutter-sdk/tree/main/packages/yourglobal_purchases
+issue_tracker: https://github.com/yourglobal-store/flutter-sdk/issues
+topics:
+  - in-app-purchase
+  - subscriptions
+  - paywall
+  - iap
+  - monetization
+screenshots:
+  - description: The same paywall in light and in dark, as the package draws it.
+    path: doc/paywall.webp
+publish_to: none
+
+# Where it sells. pub.dev would find none by itself: each store's plugin supports only its own platforms.
+# It builds everywhere, and says that there is no app store where there is none.
+platforms:
+  android:
+  ios:
+  macos:
+
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  in_app_purchase: ^3.3.0
+  # 0.5.1 added showInAppMessages, which the Google Play gateway calls. It needs Flutter 3.44.
+  in_app_purchase_android: ^0.5.1
+  # 0.4.13 cannot complete a purchase on iOS 27; 0.4.17 can.
+  in_app_purchase_storekit: ^0.4.17
+  intl: ^0.20.2
+  # Signs the answers of the simulated backend (lib/testing.dart).
+  pqcrypto: ">=0.4.5 <0.6.0"
+  url_launcher: ^6.3.0
+  yourglobal_app:
+    git:
+      url: https://github.com/yourglobal-store/flutter-sdk
+      path: packages/yourglobal_app
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter

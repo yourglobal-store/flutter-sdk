@@ -1,0 +1,290 @@
+{
+ "schema": 1,
+ "default_locale": "en",
+ "theme": {
+  "background": {
+   "light": "#ffffff",
+   "dark": "#111315"
+  },
+  "surface": {
+   "light": "#f4f5f7",
+   "dark": "#1c1f23"
+  },
+  "text": {
+   "light": "#16181b",
+   "dark": "#f3f4f6"
+  },
+  "muted": {
+   "light": "#5b616a",
+   "dark": "#a9b0ba"
+  },
+  "accent": {
+   "light": "#1f5eff",
+   "dark": "#8fb0ff"
+  },
+  "on_accent": {
+   "light": "#ffffff",
+   "dark": "#0b1220"
+  }
+ },
+ "words": {
+  "en": {
+   "title": "Everything, unlocked",
+   "lead": "A lead line",
+   "alt": "A picture of the app",
+   "vid": "A film of the app",
+   "f1": "First feature",
+   "f1n": "with a note",
+   "f2": "Second feature",
+   "t1": "Today",
+   "t2": "In five days",
+   "quote": "A real customer said this",
+   "author": "Somebody",
+   "c1": "Page one words",
+   "c2": "Page two words",
+   "c3": "Page three words",
+   "tab1": "Monthly perks",
+   "tab2": "Yearly perks",
+   "tab1a": "Perk of the first tab",
+   "tab2a": "Perk of the second tab",
+   "sw": "Pay yearly",
+   "cd": "Offer ends in",
+   "best": "Best value",
+   "buy": "Continue",
+   "trial": "Start the free trial",
+   "restore": "Restore purchases",
+   "close": "Not now",
+   "terms": "Terms",
+   "privacy": "Privacy",
+   "web": "Pay on the web",
+   "signin": "Already bought? Sign in",
+   "hologram": "Never drawn"
+  }
+ },
+ "steps": [
+  {
+   "id": "main",
+   "body": [
+    {
+     "type": "text",
+     "role": "title",
+     "words": "title"
+    },
+    {
+     "type": "text",
+     "role": "heading",
+     "words": "lead",
+     "align": "center",
+     "colour": "muted"
+    },
+    {
+     "type": "text",
+     "role": "caption",
+     "words": "lead",
+     "align": "end"
+    },
+    {
+     "type": "image",
+     "asset": "/assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/800",
+     "asset_dark": "/assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/801",
+     "alt": "alt",
+     "ratio": 2,
+     "fit": "contain",
+     "radius": 12
+    },
+    {
+     "type": "video",
+     "asset": "/assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "poster": "/assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/400",
+     "alt": "vid",
+     "ratio": 1.5
+    },
+    {
+     "type": "icon",
+     "icon": "sparkle",
+     "size": 32,
+     "colour": "accent"
+    },
+    {
+     "type": "icon",
+     "icon": "not-an-icon"
+    },
+    {
+     "type": "features",
+     "items": [
+      {
+       "icon": "check-circle",
+       "words": "f1",
+       "note": "f1n"
+      },
+      {
+       "icon": "bell",
+       "words": "f2"
+      }
+     ]
+    },
+    {
+     "type": "timeline",
+     "items": [
+      {
+       "icon": "lock-open",
+       "words": "t1"
+      },
+      {
+       "icon": "calendar",
+       "words": "t2"
+      }
+     ]
+    },
+    {
+     "type": "quote",
+     "words": "quote",
+     "author": "author",
+     "stars": 4
+    },
+    {
+     "type": "carousel",
+     "seconds": 4,
+     "children": [
+      {
+       "type": "text",
+       "words": "c1"
+      },
+      {
+       "type": "text",
+       "words": "c2"
+      },
+      {
+       "type": "text",
+       "words": "c3"
+      }
+     ]
+    },
+    {
+     "type": "tabs",
+     "items": [
+      {
+       "words": "tab1",
+       "children": [
+        {
+         "type": "text",
+         "words": "tab1a"
+        }
+       ]
+      },
+      {
+       "words": "tab2",
+       "children": [
+        {
+         "type": "text",
+         "words": "tab2a"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "switch",
+     "words": "sw",
+     "on": "year",
+     "off": "month"
+    },
+    {
+     "type": "countdown",
+     "words": "cd",
+     "ends_at": "2027-01-10T00:00:00Z"
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "space",
+     "size": 16
+    },
+    {
+     "type": "hologram",
+     "words": "hologram",
+     "children": [
+      {
+       "type": "text",
+       "words": "hologram"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "words": "lead",
+     "sparkle": true,
+     "role": "body"
+    },
+    {
+     "type": "packages",
+     "layout": "list",
+     "per_month": true,
+     "badges": [
+      {
+       "package": "year",
+       "words": "best"
+      }
+     ]
+    }
+   ],
+   "foot": [
+    {
+     "type": "purchase",
+     "words": "buy",
+     "words_trial": "trial"
+    },
+    {
+     "type": "button",
+     "action": "sign_in",
+     "look": "plain",
+     "words": "signin"
+    },
+    {
+     "type": "button",
+     "action": "web_checkout",
+     "look": "outline",
+     "words": "web"
+    },
+    {
+     "type": "stack",
+     "axis": "row",
+     "gap": 12,
+     "align": "center",
+     "surface": "surface",
+     "radius": 12,
+     "padding": 8,
+     "children": [
+      {
+       "type": "button",
+       "action": "restore",
+       "look": "plain",
+       "words": "restore"
+      },
+      {
+       "type": "button",
+       "action": "terms",
+       "look": "plain",
+       "words": "terms",
+       "url": "https://example.com/terms"
+      },
+      {
+       "type": "button",
+       "action": "privacy",
+       "look": "plain",
+       "words": "privacy",
+       "url": "https://example.com/privacy"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "action": "close",
+     "look": "filled",
+     "words": "close"
+    }
+   ]
+  }
+ ]
+}

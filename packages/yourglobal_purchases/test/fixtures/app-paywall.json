@@ -1,0 +1,535 @@
+{
+ "$comment": "What a paywall may hold: its components, their properties, the icons, the colours and the variables.",
+ "common": [
+  {
+   "name": "id",
+   "type": "choice"
+  },
+  {
+   "name": "when",
+   "type": "condition"
+  }
+ ],
+ "components": [
+  {
+   "type": "stack",
+   "props": [
+    {
+     "name": "children",
+     "type": "nodes",
+     "required": true
+    },
+    {
+     "name": "axis",
+     "type": "choice",
+     "options": [
+      "column",
+      "row"
+     ]
+    },
+    {
+     "name": "gap",
+     "type": "number",
+     "max": 64
+    },
+    {
+     "name": "padding",
+     "type": "number",
+     "max": 64
+    },
+    {
+     "name": "align",
+     "type": "choice",
+     "options": [
+      "start",
+      "center",
+      "end",
+      "stretch"
+     ]
+    },
+    {
+     "name": "surface",
+     "type": "colour"
+    },
+    {
+     "name": "radius",
+     "type": "number",
+     "max": 48
+    }
+   ]
+  },
+  {
+   "type": "text",
+   "props": [
+    {
+     "name": "words",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "role",
+     "type": "choice",
+     "options": [
+      "title",
+      "heading",
+      "body",
+      "caption"
+     ]
+    },
+    {
+     "name": "align",
+     "type": "choice",
+     "options": [
+      "start",
+      "center",
+      "end"
+     ]
+    },
+    {
+     "name": "colour",
+     "type": "colour"
+    }
+   ]
+  },
+  {
+   "type": "image",
+   "props": [
+    {
+     "name": "asset",
+     "type": "asset",
+     "required": true
+    },
+    {
+     "name": "asset_dark",
+     "type": "asset"
+    },
+    {
+     "name": "alt",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "ratio",
+     "type": "number",
+     "min": 0.25,
+     "max": 4
+    },
+    {
+     "name": "fit",
+     "type": "choice",
+     "options": [
+      "cover",
+      "contain"
+     ]
+    },
+    {
+     "name": "radius",
+     "type": "number",
+     "max": 48
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "props": [
+    {
+     "name": "asset",
+     "type": "asset",
+     "required": true
+    },
+    {
+     "name": "poster",
+     "type": "asset",
+     "required": true
+    },
+    {
+     "name": "alt",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "ratio",
+     "type": "number",
+     "min": 0.25,
+     "max": 4
+    }
+   ]
+  },
+  {
+   "type": "icon",
+   "props": [
+    {
+     "name": "icon",
+     "type": "choice",
+     "required": true,
+     "options": [
+      "bell",
+      "lightning",
+      "star",
+      "check",
+      "check-circle",
+      "shield-check",
+      "clock",
+      "calendar",
+      "map-pin",
+      "heart",
+      "infinity",
+      "lock-open",
+      "cloud-check",
+      "download",
+      "chart-line",
+      "users",
+      "gift",
+      "sparkle",
+      "wifi-slash",
+      "x"
+     ]
+    },
+    {
+     "name": "size",
+     "type": "number",
+     "min": 12,
+     "max": 96
+    },
+    {
+     "name": "colour",
+     "type": "colour"
+    }
+   ]
+  },
+  {
+   "type": "features",
+   "props": [
+    {
+     "name": "items",
+     "type": "items",
+     "required": true,
+     "fields": [
+      {
+       "name": "icon",
+       "type": "choice",
+       "options": [
+        "bell",
+        "lightning",
+        "star",
+        "check",
+        "check-circle",
+        "shield-check",
+        "clock",
+        "calendar",
+        "map-pin",
+        "heart",
+        "infinity",
+        "lock-open",
+        "cloud-check",
+        "download",
+        "chart-line",
+        "users",
+        "gift",
+        "sparkle",
+        "wifi-slash",
+        "x"
+       ]
+      },
+      {
+       "name": "words",
+       "type": "words",
+       "required": true
+      },
+      {
+       "name": "note",
+       "type": "words"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "timeline",
+   "props": [
+    {
+     "name": "items",
+     "type": "items",
+     "required": true,
+     "fields": [
+      {
+       "name": "icon",
+       "type": "choice",
+       "options": [
+        "bell",
+        "lightning",
+        "star",
+        "check",
+        "check-circle",
+        "shield-check",
+        "clock",
+        "calendar",
+        "map-pin",
+        "heart",
+        "infinity",
+        "lock-open",
+        "cloud-check",
+        "download",
+        "chart-line",
+        "users",
+        "gift",
+        "sparkle",
+        "wifi-slash",
+        "x"
+       ]
+      },
+      {
+       "name": "words",
+       "type": "words",
+       "required": true
+      },
+      {
+       "name": "note",
+       "type": "words"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "quote",
+   "props": [
+    {
+     "name": "words",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "author",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "stars",
+     "type": "number",
+     "min": 1,
+     "max": 5
+    }
+   ]
+  },
+  {
+   "type": "carousel",
+   "props": [
+    {
+     "name": "children",
+     "type": "nodes",
+     "required": true
+    },
+    {
+     "name": "seconds",
+     "type": "number",
+     "min": 3,
+     "max": 30
+    }
+   ]
+  },
+  {
+   "type": "tabs",
+   "props": [
+    {
+     "name": "items",
+     "type": "items",
+     "required": true,
+     "fields": [
+      {
+       "name": "words",
+       "type": "words",
+       "required": true
+      },
+      {
+       "name": "children",
+       "type": "nodes",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "switch",
+   "props": [
+    {
+     "name": "words",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "on",
+     "type": "package",
+     "required": true
+    },
+    {
+     "name": "off",
+     "type": "package",
+     "required": true
+    }
+   ]
+  },
+  {
+   "type": "countdown",
+   "props": [
+    {
+     "name": "words",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "ends_at",
+     "type": "time",
+     "required": true
+    }
+   ]
+  },
+  {
+   "type": "packages",
+   "props": [
+    {
+     "name": "layout",
+     "type": "choice",
+     "options": [
+      "list",
+      "row",
+      "compare"
+     ]
+    },
+    {
+     "name": "per_month",
+     "type": "flag"
+    },
+    {
+     "name": "badges",
+     "type": "items",
+     "fields": [
+      {
+       "name": "package",
+       "type": "package",
+       "required": true
+      },
+      {
+       "name": "words",
+       "type": "words",
+       "required": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "purchase",
+   "props": [
+    {
+     "name": "words",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "words_trial",
+     "type": "words"
+    }
+   ]
+  },
+  {
+   "type": "button",
+   "props": [
+    {
+     "name": "words",
+     "type": "words",
+     "required": true
+    },
+    {
+     "name": "action",
+     "type": "choice",
+     "required": true,
+     "options": [
+      "restore",
+      "close",
+      "terms",
+      "privacy",
+      "sign_in",
+      "next",
+      "back",
+      "link",
+      "web_checkout"
+     ]
+    },
+    {
+     "name": "url",
+     "type": "url"
+    },
+    {
+     "name": "look",
+     "type": "choice",
+     "options": [
+      "filled",
+      "outline",
+      "plain"
+     ]
+    }
+   ]
+  },
+  {
+   "type": "divider",
+   "props": null
+  },
+  {
+   "type": "space",
+   "props": [
+    {
+     "name": "size",
+     "type": "number",
+     "required": true,
+     "min": 4,
+     "max": 96
+    }
+   ]
+  }
+ ],
+ "icons": [
+  "bell",
+  "lightning",
+  "star",
+  "check",
+  "check-circle",
+  "shield-check",
+  "clock",
+  "calendar",
+  "map-pin",
+  "heart",
+  "infinity",
+  "lock-open",
+  "cloud-check",
+  "download",
+  "chart-line",
+  "users",
+  "gift",
+  "sparkle",
+  "wifi-slash",
+  "x"
+ ],
+ "themes": [
+  "background",
+  "surface",
+  "text",
+  "muted",
+  "accent",
+  "on_accent"
+ ],
+ "variables": [
+  "price",
+  "period",
+  "price_per_month",
+  "price_per_week",
+  "offer_price",
+  "offer_period",
+  "offer_ends",
+  "saving",
+  "plan",
+  "app"
+ ],
+ "version": 1
+}

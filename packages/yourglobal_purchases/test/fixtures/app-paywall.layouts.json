@@ -1,0 +1,695 @@
+{
+ "$comment": "The dashboard's starting layouts.",
+ "layouts": {
+  "one_price": {
+   "packages": [
+    "month"
+   ],
+   "document": {
+    "schema": 1,
+    "default_locale": "en",
+    "words": {
+     "en": {
+      "title": "Get {{plan}}",
+      "lead": "Everything {{app}} can do, without limits.",
+      "f1": "Every feature, unlocked",
+      "f2": "No ads",
+      "f3": "Cancel whenever you like",
+      "buy": "Continue",
+      "trial": "Start the free trial",
+      "restore": "Restore purchases",
+      "close": "Not now",
+      "terms": "Terms",
+      "privacy": "Privacy"
+     },
+     "nl": {
+      "title": "Neem {{plan}}",
+      "lead": "Alles wat {{app}} kan, zonder limiet.",
+      "f1": "Alle functies open",
+      "f2": "Geen advertenties",
+      "f3": "Opzeggen wanneer je wilt",
+      "buy": "Doorgaan",
+      "trial": "Start de gratis proefperiode",
+      "restore": "Aankopen herstellen",
+      "close": "Niet nu",
+      "terms": "Voorwaarden",
+      "privacy": "Privacy"
+     }
+    },
+    "theme": {
+     "background": {
+      "light": "#ffffff",
+      "dark": "#111315"
+     },
+     "surface": {
+      "light": "#f4f5f7",
+      "dark": "#1c1f23"
+     },
+     "text": {
+      "light": "#16181b",
+      "dark": "#f3f4f6"
+     },
+     "muted": {
+      "light": "#5b616a",
+      "dark": "#a9b0ba"
+     },
+     "accent": {
+      "light": "#1f5eff",
+      "dark": "#8fb0ff"
+     },
+     "on_accent": {
+      "light": "#ffffff",
+      "dark": "#0b1220"
+     }
+    },
+    "steps": [
+     {
+      "id": "main",
+      "body": [
+       {
+        "type": "text",
+        "role": "title",
+        "words": "title"
+       },
+       {
+        "type": "text",
+        "role": "body",
+        "colour": "muted",
+        "words": "lead"
+       },
+       {
+        "type": "features",
+        "items": [
+         {
+          "icon": "check-circle",
+          "words": "f1"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f2"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f3"
+         }
+        ]
+       },
+       {
+        "type": "packages",
+        "layout": "list"
+       }
+      ],
+      "foot": [
+       {
+        "type": "purchase",
+        "words": "buy",
+        "words_trial": "trial"
+       },
+       {
+        "type": "button",
+        "action": "close",
+        "look": "plain",
+        "words": "close"
+       },
+       {
+        "type": "stack",
+        "axis": "row",
+        "gap": 12,
+        "align": "center",
+        "children": [
+         {
+          "type": "button",
+          "action": "restore",
+          "look": "plain",
+          "words": "restore"
+         },
+         {
+          "type": "button",
+          "action": "terms",
+          "look": "plain",
+          "words": "terms",
+          "url": "https://example.com/terms"
+         },
+         {
+          "type": "button",
+          "action": "privacy",
+          "look": "plain",
+          "words": "privacy",
+          "url": "https://example.com/privacy"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "month_or_year": {
+   "packages": [
+    "month",
+    "year"
+   ],
+   "document": {
+    "schema": 1,
+    "default_locale": "en",
+    "words": {
+     "en": {
+      "title": "Get {{plan}}",
+      "lead": "Everything {{app}} can do, without limits.",
+      "f1": "Every feature, unlocked",
+      "f2": "No ads",
+      "f3": "Cancel whenever you like",
+      "buy": "Continue",
+      "trial": "Start the free trial",
+      "restore": "Restore purchases",
+      "close": "Not now",
+      "terms": "Terms",
+      "privacy": "Privacy",
+      "best": "Save {{saving}}"
+     },
+     "nl": {
+      "title": "Neem {{plan}}",
+      "lead": "Alles wat {{app}} kan, zonder limiet.",
+      "f1": "Alle functies open",
+      "f2": "Geen advertenties",
+      "f3": "Opzeggen wanneer je wilt",
+      "buy": "Doorgaan",
+      "trial": "Start de gratis proefperiode",
+      "restore": "Aankopen herstellen",
+      "close": "Niet nu",
+      "terms": "Voorwaarden",
+      "privacy": "Privacy",
+      "best": "Bespaar {{saving}}"
+     }
+    },
+    "theme": {
+     "background": {
+      "light": "#ffffff",
+      "dark": "#111315"
+     },
+     "surface": {
+      "light": "#f4f5f7",
+      "dark": "#1c1f23"
+     },
+     "text": {
+      "light": "#16181b",
+      "dark": "#f3f4f6"
+     },
+     "muted": {
+      "light": "#5b616a",
+      "dark": "#a9b0ba"
+     },
+     "accent": {
+      "light": "#1f5eff",
+      "dark": "#8fb0ff"
+     },
+     "on_accent": {
+      "light": "#ffffff",
+      "dark": "#0b1220"
+     }
+    },
+    "steps": [
+     {
+      "id": "main",
+      "body": [
+       {
+        "type": "text",
+        "role": "title",
+        "words": "title"
+       },
+       {
+        "type": "text",
+        "role": "body",
+        "colour": "muted",
+        "words": "lead"
+       },
+       {
+        "type": "features",
+        "items": [
+         {
+          "icon": "check-circle",
+          "words": "f1"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f2"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f3"
+         }
+        ]
+       },
+       {
+        "type": "packages",
+        "layout": "row",
+        "per_month": true,
+        "badges": [
+         {
+          "package": "year",
+          "words": "best"
+         }
+        ]
+       }
+      ],
+      "foot": [
+       {
+        "type": "purchase",
+        "words": "buy",
+        "words_trial": "trial"
+       },
+       {
+        "type": "button",
+        "action": "close",
+        "look": "plain",
+        "words": "close"
+       },
+       {
+        "type": "stack",
+        "axis": "row",
+        "gap": 12,
+        "align": "center",
+        "children": [
+         {
+          "type": "button",
+          "action": "restore",
+          "look": "plain",
+          "words": "restore"
+         },
+         {
+          "type": "button",
+          "action": "terms",
+          "look": "plain",
+          "words": "terms",
+          "url": "https://example.com/terms"
+         },
+         {
+          "type": "button",
+          "action": "privacy",
+          "look": "plain",
+          "words": "privacy",
+          "url": "https://example.com/privacy"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "compare": {
+   "packages": [
+    "month",
+    "year",
+    "ever"
+   ],
+   "document": {
+    "schema": 1,
+    "default_locale": "en",
+    "words": {
+     "en": {
+      "title": "Get {{plan}}",
+      "lead": "Everything {{app}} can do, without limits.",
+      "f1": "Every feature, unlocked",
+      "f2": "No ads",
+      "f3": "Cancel whenever you like",
+      "buy": "Continue",
+      "trial": "Start the free trial",
+      "restore": "Restore purchases",
+      "close": "Not now",
+      "terms": "Terms",
+      "privacy": "Privacy",
+      "best": "Most chosen",
+      "quote": "Write what a real customer said.",
+      "author": "Their name"
+     },
+     "nl": {
+      "title": "Neem {{plan}}",
+      "lead": "Alles wat {{app}} kan, zonder limiet.",
+      "f1": "Alle functies open",
+      "f2": "Geen advertenties",
+      "f3": "Opzeggen wanneer je wilt",
+      "buy": "Doorgaan",
+      "trial": "Start de gratis proefperiode",
+      "restore": "Aankopen herstellen",
+      "close": "Niet nu",
+      "terms": "Voorwaarden",
+      "privacy": "Privacy",
+      "best": "Meest gekozen",
+      "quote": "Schrijf wat een echte klant zei.",
+      "author": "Hun naam"
+     }
+    },
+    "theme": {
+     "background": {
+      "light": "#ffffff",
+      "dark": "#111315"
+     },
+     "surface": {
+      "light": "#f4f5f7",
+      "dark": "#1c1f23"
+     },
+     "text": {
+      "light": "#16181b",
+      "dark": "#f3f4f6"
+     },
+     "muted": {
+      "light": "#5b616a",
+      "dark": "#a9b0ba"
+     },
+     "accent": {
+      "light": "#1f5eff",
+      "dark": "#8fb0ff"
+     },
+     "on_accent": {
+      "light": "#ffffff",
+      "dark": "#0b1220"
+     }
+    },
+    "steps": [
+     {
+      "id": "main",
+      "body": [
+       {
+        "type": "text",
+        "role": "title",
+        "words": "title"
+       },
+       {
+        "type": "text",
+        "role": "body",
+        "colour": "muted",
+        "words": "lead"
+       },
+       {
+        "type": "packages",
+        "layout": "compare",
+        "per_month": true,
+        "badges": [
+         {
+          "package": "year",
+          "words": "best"
+         }
+        ]
+       },
+       {
+        "type": "divider"
+       },
+       {
+        "type": "features",
+        "items": [
+         {
+          "icon": "check-circle",
+          "words": "f1"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f2"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f3"
+         }
+        ]
+       },
+       {
+        "type": "quote",
+        "words": "quote",
+        "author": "author",
+        "stars": 5,
+        "when": {
+         "field": "width",
+         "op": "gte",
+         "value": 360
+        }
+       }
+      ],
+      "foot": [
+       {
+        "type": "purchase",
+        "words": "buy",
+        "words_trial": "trial"
+       },
+       {
+        "type": "button",
+        "action": "close",
+        "look": "plain",
+        "words": "close"
+       },
+       {
+        "type": "stack",
+        "axis": "row",
+        "gap": 12,
+        "align": "center",
+        "children": [
+         {
+          "type": "button",
+          "action": "restore",
+          "look": "plain",
+          "words": "restore"
+         },
+         {
+          "type": "button",
+          "action": "terms",
+          "look": "plain",
+          "words": "terms",
+          "url": "https://example.com/terms"
+         },
+         {
+          "type": "button",
+          "action": "privacy",
+          "look": "plain",
+          "words": "privacy",
+          "url": "https://example.com/privacy"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "steps": {
+   "packages": [
+    "month",
+    "year"
+   ],
+   "document": {
+    "schema": 1,
+    "default_locale": "en",
+    "words": {
+     "en": {
+      "title": "Get {{plan}}",
+      "lead": "Everything {{app}} can do, without limits.",
+      "f1": "Every feature, unlocked",
+      "f2": "No ads",
+      "f3": "Cancel whenever you like",
+      "buy": "Continue",
+      "trial": "Start the free trial",
+      "restore": "Restore purchases",
+      "close": "Not now",
+      "terms": "Terms",
+      "privacy": "Privacy",
+      "next": "Next",
+      "back": "Back",
+      "how": "How it works",
+      "t1": "Today: everything opens",
+      "t2": "We tell you before it renews",
+      "t3": "Cancel in the app store at any time"
+     },
+     "nl": {
+      "title": "Neem {{plan}}",
+      "lead": "Alles wat {{app}} kan, zonder limiet.",
+      "f1": "Alle functies open",
+      "f2": "Geen advertenties",
+      "f3": "Opzeggen wanneer je wilt",
+      "buy": "Doorgaan",
+      "trial": "Start de gratis proefperiode",
+      "restore": "Aankopen herstellen",
+      "close": "Niet nu",
+      "terms": "Voorwaarden",
+      "privacy": "Privacy",
+      "next": "Verder",
+      "back": "Terug",
+      "how": "Zo werkt het",
+      "t1": "Vandaag: alles gaat open",
+      "t2": "We melden het voor de verlenging",
+      "t3": "Opzeggen kan altijd in de app store"
+     }
+    },
+    "theme": {
+     "background": {
+      "light": "#ffffff",
+      "dark": "#111315"
+     },
+     "surface": {
+      "light": "#f4f5f7",
+      "dark": "#1c1f23"
+     },
+     "text": {
+      "light": "#16181b",
+      "dark": "#f3f4f6"
+     },
+     "muted": {
+      "light": "#5b616a",
+      "dark": "#a9b0ba"
+     },
+     "accent": {
+      "light": "#1f5eff",
+      "dark": "#8fb0ff"
+     },
+     "on_accent": {
+      "light": "#ffffff",
+      "dark": "#0b1220"
+     }
+    },
+    "steps": [
+     {
+      "id": "why",
+      "body": [
+       {
+        "type": "text",
+        "role": "title",
+        "words": "title"
+       },
+       {
+        "type": "text",
+        "role": "body",
+        "colour": "muted",
+        "words": "lead"
+       },
+       {
+        "type": "features",
+        "items": [
+         {
+          "icon": "check-circle",
+          "words": "f1"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f2"
+         },
+         {
+          "icon": "check-circle",
+          "words": "f3"
+         }
+        ]
+       }
+      ],
+      "foot": [
+       {
+        "type": "button",
+        "action": "next",
+        "look": "filled",
+        "words": "next"
+       },
+       {
+        "type": "button",
+        "action": "close",
+        "look": "plain",
+        "words": "close"
+       }
+      ]
+     },
+     {
+      "id": "how",
+      "body": [
+       {
+        "type": "text",
+        "role": "title",
+        "words": "how"
+       },
+       {
+        "type": "timeline",
+        "items": [
+         {
+          "icon": "lock-open",
+          "words": "t1"
+         },
+         {
+          "icon": "bell",
+          "words": "t2"
+         },
+         {
+          "icon": "calendar",
+          "words": "t3"
+         }
+        ]
+       }
+      ],
+      "foot": [
+       {
+        "type": "button",
+        "action": "next",
+        "look": "filled",
+        "words": "next"
+       },
+       {
+        "type": "button",
+        "action": "back",
+        "look": "plain",
+        "words": "back"
+       }
+      ]
+     },
+     {
+      "id": "buy",
+      "body": [
+       {
+        "type": "text",
+        "role": "title",
+        "words": "title"
+       },
+       {
+        "type": "packages",
+        "layout": "list",
+        "per_month": true
+       }
+      ],
+      "foot": [
+       {
+        "type": "purchase",
+        "words": "buy",
+        "words_trial": "trial"
+       },
+       {
+        "type": "button",
+        "action": "close",
+        "look": "plain",
+        "words": "close"
+       },
+       {
+        "type": "stack",
+        "axis": "row",
+        "gap": 12,
+        "align": "center",
+        "children": [
+         {
+          "type": "button",
+          "action": "restore",
+          "look": "plain",
+          "words": "restore"
+         },
+         {
+          "type": "button",
+          "action": "terms",
+          "look": "plain",
+          "words": "terms",
+          "url": "https://example.com/terms"
+         },
+         {
+          "type": "button",
+          "action": "privacy",
+          "look": "plain",
+          "words": "privacy",
+          "url": "https://example.com/privacy"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

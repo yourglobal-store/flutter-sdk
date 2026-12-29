@@ -1,0 +1,29 @@
+{
+ "inbound": {
+  "app_types": [
+   "view",
+   "cart",
+   "custom",
+   "link"
+  ],
+  "pages": [
+   "product",
+   "collection",
+   "search",
+   "home",
+   "cart",
+   "checkout",
+   "other"
+  ],
+  "cart_ops": [
+   "add",
+   "remove",
+   "set"
+  ],
+  "limits": {
+   "app_events": 50
+  },
+  "app_ref_days": 400,
+  "session_idle_minutes": 30
+ }
+}
