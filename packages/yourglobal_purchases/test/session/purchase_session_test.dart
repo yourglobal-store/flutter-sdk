@@ -563,6 +563,42 @@ void main() {
       await until(() => r.session.view.value.isActive('plus'), what: 'the kept plan');
       expect(r.session.productsLoaded, isFalse, reason: 'the store has said nothing yet');
     });
+
+    test(
+      'storage that cannot be read yet: the app starts, and reads it on the next look',
+      () async {
+        // Paid, and the backend has not seen it yet.
+        final r = await Rig.make(sleep: (d) => Completer<void>().future);
+        r.server.down = 503;
+        r.store.onBuy = paid(r);
+        await r.session.buy();
+        await until(() => r.session.status is PurchaseDeferred, what: 'deferred');
+        final sent = r.server.purchaseBodies.length;
+        r.server.down = null;
+        r.session.dispose();
+
+        final phone = LockedStorage()..values.addAll(r.storage.values);
+        final next = await Rig.make(storage: phone, server: r.server, start: false);
+        phone.locked = true;
+        await next.session.load();
+        await next.session.start();
+        expect(next.server.purchaseBodies, hasLength(sent));
+        expect(phone.values, contains('ygp.queue.v1'), reason: 'nothing is written over it');
+
+        phone.locked = false;
+        await next.session.flush();
+        await until(() => next.session.status is PurchaseEntitled, what: 'entitled');
+        expect(next.server.purchaseBodies, hasLength(sent + 1));
+        expect(next.session.productsLoaded, isTrue);
+        expect(next.store.listeners, 1, reason: 'the store is listened to once');
+      },
+    );
+
+    test('a flush before the start starts the session, and ends', () async {
+      final r = await Rig.make(start: false);
+      await r.session.flush().timeout(const Duration(seconds: 5));
+      expect(r.session.productsLoaded, isTrue);
+    });
   });
 
   group('an app that needs no account', () {
@@ -616,6 +652,22 @@ void main() {
       final q4 = PurchaseQueue(storage);
       await q4.load();
       expect(q4.items, isEmpty);
+    });
+
+    test('a queue that could not be read is read again', () async {
+      final phone = LockedStorage();
+      final q = PurchaseQueue(phone);
+      await q.load();
+      await q.add(
+        FakeStoreGateway.purchase('app.plus.month', proof: 'PROOF-1'),
+        now: DateTime.utc(2026, 12, 19),
+      );
+      final next = PurchaseQueue(phone);
+      phone.locked = true;
+      await expectLater(next.load(), throwsException);
+      phone.locked = false;
+      await next.load();
+      expect(next.items.single.proof, 'PROOF-1');
     });
 
     test('a sign-out does not clear the queue', () async {

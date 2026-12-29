@@ -150,6 +150,15 @@ class Rig {
   }
 }
 
+/// Storage that cannot be read for a while. A push can start an app on an iPhone that is still
+/// locked, and the keychain refuses every read then.
+class LockedStorage extends FakeStorage {
+  bool locked = false;
+
+  @override
+  Future<String?> read(String key) => locked ? throw Exception('locked') : super.read(key);
+}
+
 class TestClock {
   TestClock(this.now);
   DateTime now;

@@ -2,7 +2,7 @@ name: yourglobal_purchases
 description: >-
   Sell subscriptions and in-app purchases in your Flutter app. Design the paywall in the yourglobal.store
   dashboard and change it without an app update.
-version: 0.2.0
+version: 0.2.1
 homepage: https://yourglobal.store/app-backend
 repository: https://github.com/yourglobal-store/flutter-sdk/tree/main/packages/yourglobal_purchases
 issue_tracker: https://github.com/yourglobal-store/flutter-sdk/issues

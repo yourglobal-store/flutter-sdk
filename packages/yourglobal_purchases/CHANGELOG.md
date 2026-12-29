@@ -1,3 +1,9 @@
+## 0.2.1
+
+- When the storage cannot be read at the start, your app opens as usual, and the session reads it when the user comes to
+  the app. Purchases that your backend has not confirmed yet are kept.
+- `flush()` before `start()` starts the session.
+
 ## 0.2.0
 
 First public release.

@@ -8,6 +8,8 @@ import 'package:test/test.dart';
 import 'package:yourglobal_app/src/app.dart' show maxBatch, sessionIdle, refLife;
 import 'package:yourglobal_app/yourglobal_app.dart';
 
+import 'support/locked_storage.dart';
+
 /// The event types and limits of the visitor routes, which the backend is tested against too.
 final Map<String, dynamic> inbound =
     (jsonDecode(File('test/fixtures/visitor-events.json').readAsStringSync())
@@ -81,10 +83,10 @@ void main() {
   late DateTime now;
   late YourGlobalApp app;
 
-  YourGlobalApp make({int flushAt = 1000}) => YourGlobalApp(
+  YourGlobalApp make({int flushAt = 1000, AppStorage? kept}) => YourGlobalApp(
     handle: 'acme',
     app: 'shop-app',
-    storage: storage,
+    storage: kept ?? storage,
     client: backend.client,
     clock: () => now,
     sleep: (_) async {},
@@ -223,6 +225,44 @@ void main() {
     await shy.start();
     expect(shy.enabled, isFalse, reason: 'the choice is not on the phone yet when the start reads');
     await shy.close();
+  });
+
+  test('off holds when the storage cannot be read at the start', () async {
+    app.enabled = false;
+    await pumpEventQueue();
+    final before = backend.calls.length;
+    final phone = LockedStorage(storage);
+    final shy = make(kept: phone);
+    await shy.start();
+    shy.viewItem('TEE-1');
+    await shy.flush();
+    expect(backend.calls, hasLength(before));
+
+    phone.locked = false;
+    now = now.add(const Duration(minutes: 10));
+    shy.viewItem('TEE-2');
+    await shy.flush();
+    expect(shy.enabled, isFalse);
+    expect(shy.pending, 0);
+    expect(backend.calls, hasLength(before), reason: 'the user said no in an earlier run');
+    await shy.close();
+  });
+
+  test('a visitor that cannot be read at the start is not replaced by a new one', () async {
+    final phone = LockedStorage(storage);
+    final again = make(kept: phone);
+    await again.start();
+    again.viewItem('TEE-1');
+    await again.flush();
+    expect(again.pending, 1);
+
+    phone.locked = false;
+    now = now.add(const Duration(minutes: 10));
+    await again.flush();
+    expect(again.pending, 0);
+    expect(again.visitorRef, 'vr1.install-1');
+    expect(backend.installs, 1);
+    await again.close();
   });
 
   test('a first start without a network starts, and what waited goes when there is one', () async {

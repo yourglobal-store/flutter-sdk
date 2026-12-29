@@ -190,10 +190,11 @@ class PurchaseQueue {
   /// proof, kept here only.
   StorePurchase? get current => _current;
 
-  /// Reads what earlier runs kept. A blob that does not read costs the retry, not the app.
+  /// Reads what earlier runs kept. A blob that does not read costs the retry, not the app. When the
+  /// storage cannot be read this throws, and the next call reads again: an empty list would be
+  /// written over the purchases that were kept.
   Future<void> load() async {
     if (_loaded) return;
-    _loaded = true;
     _items.clear();
     try {
       final raw = await _storage.read(_kQueue);
@@ -224,6 +225,7 @@ class PurchaseQueue {
     } on FormatException {
       _current = null;
     }
+    _loaded = true;
   }
 
   /// Puts [p] in the queue before anything else is done with it. The same proof twice is one entry.

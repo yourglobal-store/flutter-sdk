@@ -2,7 +2,7 @@ name: yourglobal_app
 description: >-
   Connect your Dart or Flutter app to its yourglobal.store backend: sign-in, data for each user, jobs,
   push notifications, purchases and plans.
-version: 0.5.0
+version: 0.5.1
 homepage: https://yourglobal.store/app-backend
 repository: https://github.com/yourglobal-store/flutter-sdk/tree/main/packages/yourglobal_app
 issue_tracker: https://github.com/yourglobal-store/flutter-sdk/issues

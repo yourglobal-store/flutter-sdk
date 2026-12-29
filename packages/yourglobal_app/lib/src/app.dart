@@ -127,6 +127,7 @@ class YourGlobalApp {
   DateTime? _tokenExpires;
   String? _ref;
   DateTime? _refExpires;
+  Future<void>? _loading;
   Future<void>? _installing;
   Future<String>? _finding;
   String? _session;
@@ -154,26 +155,38 @@ class YourGlobalApp {
   String? get visitorRef => _ref;
 
   /// Reads what earlier runs kept, makes sure of an install and a visitor, and starts sending. With
-  /// no network it starts too: the first events that are sent make them.
+  /// no network, or when the storage cannot be read yet, it starts too: the first events that are
+  /// sent do the rest.
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    final kept = await _storage.read(_kEnabled);
-    if (!_chosen) _enabled = kept != 'off';
-    _token = await _storage.read(_kToken);
-    _tokenExpires = _parseTime(await _storage.read(_kTokenExpires));
-    _ref = await _storage.read(_kRef);
-    _refExpires = _parseTime(await _storage.read(_kRefExpires));
     _timer = Timer.periodic(flushEvery, (_) => unawaited(flush()));
-    if (!_enabled) return;
     try {
-      await _currentRef();
+      await _load();
+      if (_enabled) await _currentRef();
     } on YourGlobalAppError catch (e) {
       // A wrong handle or app, for example: whoever builds the app must see that.
       if (e.status < 500) rethrow;
     } on Exception {
-      // No network now.
+      // No network now, or storage that cannot be read yet, as on an iPhone that is still locked.
     }
+  }
+
+  /// What earlier runs kept, read once and before anything is sent: whether the user switched this
+  /// off, the install and the visitor. After a read that failed the next call reads again.
+  Future<void> _load() => _loading ??= _read().onError<Object>((e, s) {
+    _loading = null;
+    return Future<void>.error(e, s);
+  });
+
+  Future<void> _read() async {
+    final kept = await _storage.read(_kEnabled);
+    if (!_chosen) _enabled = kept != 'off';
+    if (!_enabled) _queue.clear();
+    _token = await _storage.read(_kToken);
+    _tokenExpires = _parseTime(await _storage.read(_kTokenExpires));
+    _ref = await _storage.read(_kRef);
+    _refExpires = _parseTime(await _storage.read(_kRefExpires));
   }
 
   /// Stops the background sends after one last one.
@@ -308,6 +321,9 @@ class YourGlobalApp {
     for (var attempt = 0; attempt < 2; attempt++) {
       final http.Response res;
       try {
+        await _load();
+        // What the user chose in an earlier run may be read only now.
+        if (!_enabled) return false;
         res = await _post('visitor-events', {'visitor_ref': await _currentRef(), 'events': batch});
       } on Object {
         _backoff(null);
@@ -384,6 +400,7 @@ class YourGlobalApp {
       _installing ??= _renewInstall().whenComplete(() => _installing = null);
 
   Future<void> _renewInstall() async {
+    await _load();
     final expires = _tokenExpires;
     if (_token != null && expires != null && expires.isAfter(_now().add(const Duration(days: 1)))) {
       return;

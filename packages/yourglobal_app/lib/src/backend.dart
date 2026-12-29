@@ -313,8 +313,12 @@ class AppBackend {
   }
 
   /// Reads what earlier runs kept: the install and the session. Calls do it when they need to. Two
-  /// calls at once wait for one read, so they share one install.
-  Future<void> load() => _loading ??= _load();
+  /// calls at once wait for one read, so they share one install. When the storage cannot be read, as
+  /// on an iPhone that is still locked, this throws, and the next call reads again.
+  Future<void> load() => _loading ??= _load().onError<Object>((e, s) {
+    _loading = null;
+    return Future<void>.error(e, s);
+  });
 
   Future<void> _load() async {
     _token = await _storage.read(_kToken);

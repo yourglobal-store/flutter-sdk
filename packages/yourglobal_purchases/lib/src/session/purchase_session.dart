@@ -201,6 +201,8 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   DateTime? _refreshed;
   Future<void>? _starting;
   Future<void>? _loading;
+  // Whether what the last run kept has been read.
+  bool _read = false;
   bool _disposed = false;
   final Completer<void> _queueReady = Completer<void>();
   final Completer<void> _storeReady = Completer<void>();
@@ -420,17 +422,22 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
 
   /// Subscribes to the store's purchases FIRST (Play replays pending purchases at start and drops
   /// them if nobody listens), reads what the last run kept, then asks the store and the backend
-  /// what is on offer. Safe to call twice. Never throws for a network failure.
+  /// what is on offer. Safe to call twice. Never throws for a network failure. When the storage
+  /// cannot be read yet ([load]) it stops there, and starts again when the user comes to the app.
   Future<void> start() => _starting ??= _start();
 
   Future<void> _start() async {
-    _sub = gateway.purchases.listen(
+    _sub ??= gateway.purchases.listen(
       _onPurchase,
       onError: (Object e) =>
           debugPrint('PurchaseSession: the store stream failed (${e.runtimeType})'),
     );
     _watchReturn();
     await load();
+    if (!_read) {
+      _starting = null;
+      return;
+    }
     await _loadStore();
     if (!_storeReady.isCompleted) _storeReady.complete();
     await refreshEntitlements();
@@ -441,6 +448,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// session looks again when the user comes back: at most once a minute, but always at once for a
   /// purchase that waits.
   void _watchReturn() {
+    if (_life != null) return;
     try {
       _life = AppLifecycleListener(
         onResume: () {
@@ -458,14 +466,25 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// Reads what the last run kept: what the user may use ([view]) and a purchase that is still open
   /// ([status]). It does not touch the network, so an app can await it before it draws its first
   /// screen, which then knows the plan. [start] does it too.
+  ///
+  /// It does not throw when the storage cannot be read yet, as when a push starts the app on an
+  /// iPhone that is still locked. The plan is unknown then, and the next call reads again.
   Future<void> load() => _loading ??= _load();
 
   Future<void> _load() async {
-    await _queue.load();
-    await _loadKept();
-    _reconcile();
-    if (!_queueReady.isCompleted) _queueReady.complete();
-    await backend.load();
+    try {
+      await _queue.load();
+      await _loadKept();
+      // At a second try a purchase can be open already.
+      if (_status is PurchaseIdle) _reconcile();
+      if (!_queueReady.isCompleted) _queueReady.complete();
+      await backend.load();
+      _read = true;
+    } on Exception catch (e) {
+      debugPrint('PurchaseSession: the storage cannot be read now (${e.runtimeType})');
+      _loading = null;
+      return;
+    }
     try {
       _applyView(await backend.entitlements(refresh: false));
     } on Exception {
@@ -839,8 +858,10 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   }
 
   Future<void> _flushLoop() async {
-    if (_starting == null) await start();
-    await _queueReady.future;
+    // It ends with a flush itself, so only its parts are waited for.
+    start().ignore();
+    await load();
+    if (!_read) return;
     await _storeReady.future;
     do {
       _flushAgain = false;

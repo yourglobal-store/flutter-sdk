@@ -6,6 +6,8 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 import 'package:yourglobal_app/yourglobal_app.dart';
 
+import 'support/locked_storage.dart';
+
 http.Response _json(int status, Object? body) => http.Response(
   body == null ? '' : jsonEncode(body),
   status,
@@ -251,6 +253,21 @@ void main() {
     await next.load();
     expect(next.session?.id, 'u1');
     expect(await next.me(), containsPair('id', 'u1'));
+  });
+
+  test('storage that could not be read is read again, and the user is still signed in', () async {
+    final b = make();
+    await b.startEmailSignIn('ada@example.com');
+    await b.verifyEmailCode('ada@example.com', '123456');
+
+    final phone = LockedStorage(storage);
+    final next = make(kept: phone);
+    await expectLater(next.load(), throwsA(isA<Locked>()));
+    await expectLater(next.me(), throwsA(isA<Locked>()));
+    phone.locked = false;
+    expect(await next.me(), containsPair('id', 'u1'));
+    expect(next.session?.id, 'u1');
+    expect(fake.installs, 1, reason: 'no new install takes the place of the one that was kept');
   });
 
   test('Apple sends the identity token and the raw nonce', () async {
