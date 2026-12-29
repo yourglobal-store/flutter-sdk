@@ -32,7 +32,7 @@ app stores, and builds on this package.
    dependencies:
      yourglobal_app:
        git:
-         url: https://github.com/yourglobal-store/flutter-sdk
+         url: https://github.com/yourglobal-store/yg-flutter-sdk
          path: packages/yourglobal_app
    ```
 
@@ -167,5 +167,5 @@ This is version 0.x, so a new version can change the API. It needs Dart 3.10 or 
 phones, desktops and the web. The package is free. What the backend costs is on
 [yourglobal.store/app-backend](https://yourglobal.store/app-backend).
 
-Something wrong? Open an [issue](https://github.com/yourglobal-store/flutter-sdk/issues). A question about
+Something wrong? Open an [issue](https://github.com/yourglobal-store/yg-flutter-sdk/issues). A question about
 your store or your account? [Write to us](https://yourglobal.store/contact).

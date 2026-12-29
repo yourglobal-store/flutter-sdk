@@ -1,3 +1,8 @@
+## 0.2.4
+
+- The packages are now at `https://github.com/yourglobal-store/yg-flutter-sdk`. When you update, change the address of
+  both packages in your `pubspec.yaml`. With the old address, the update ends with "version solving failed".
+
 ## 0.2.3
 
 - `AccountCenter` no longer says "You have no plan" to a signed-in user while the backend has not answered. It says that

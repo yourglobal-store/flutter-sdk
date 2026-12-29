@@ -1,3 +1,8 @@
+## 0.5.2
+
+- The packages are now at `https://github.com/yourglobal-store/yg-flutter-sdk`. For this package alone, the old address
+  still works. If you also use `yourglobal_purchases`, give both packages the new address in your `pubspec.yaml`.
+
 ## 0.5.1
 
 - Storage that cannot be read at the start is read again at the next call. That happens when a push starts the app on

@@ -20,8 +20,8 @@ app. You can change it later without an app update.
 ## Try it
 
 ```sh
-git clone https://github.com/yourglobal-store/flutter-sdk
-cd flutter-sdk/packages/yourglobal_purchases/example
+git clone https://github.com/yourglobal-store/yg-flutter-sdk
+cd yg-flutter-sdk/packages/yourglobal_purchases/example
 flutter run -d chrome
 ```
 
@@ -70,11 +70,11 @@ Put both packages in your `pubspec.yaml`:
 dependencies:
   yourglobal_app:
     git:
-      url: https://github.com/yourglobal-store/flutter-sdk
+      url: https://github.com/yourglobal-store/yg-flutter-sdk
       path: packages/yourglobal_app
   yourglobal_purchases:
     git:
-      url: https://github.com/yourglobal-store/flutter-sdk
+      url: https://github.com/yourglobal-store/yg-flutter-sdk
       path: packages/yourglobal_purchases
 ```
 
@@ -296,5 +296,5 @@ This is version 0.x, so a new version can change the API.
 The package is free. What the backend costs is on
 [yourglobal.store/app-backend](https://yourglobal.store/app-backend).
 
-Something wrong? Open an [issue](https://github.com/yourglobal-store/flutter-sdk/issues). A question about
+Something wrong? Open an [issue](https://github.com/yourglobal-store/yg-flutter-sdk/issues). A question about
 your store or your account? [Write to us](https://yourglobal.store/contact).

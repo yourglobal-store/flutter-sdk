@@ -17,8 +17,8 @@ backend.
 - **See it run first:** this small app sells a plan with a simulated store, so you need no account.
 
 ```sh
-git clone https://github.com/yourglobal-store/flutter-sdk
-cd flutter-sdk/packages/yourglobal_purchases/example
+git clone https://github.com/yourglobal-store/yg-flutter-sdk
+cd yg-flutter-sdk/packages/yourglobal_purchases/example
 flutter run -d chrome
 ```
 
@@ -33,7 +33,7 @@ flutter pub get                                       # in this folder, once for
 (cd packages/yourglobal_purchases && flutter test)
 ```
 
-Something wrong, or something missing? Open an [issue](https://github.com/yourglobal-store/flutter-sdk/issues).
+Something wrong, or something missing? Open an [issue](https://github.com/yourglobal-store/yg-flutter-sdk/issues).
 Did you find a security problem? [Write to us](https://yourglobal.store/contact) instead.
 
 The license is [BSD 3-Clause](LICENSE), the same as Flutter's.
