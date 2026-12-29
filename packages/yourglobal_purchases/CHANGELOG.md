@@ -1,3 +1,8 @@
+## 0.2.2
+
+- Cancel and Update payment open the store where the plan was bought. A plan from Google Play opened Apple's list on an
+  iPhone, where it is not.
+
 ## 0.2.1
 
 - When the storage cannot be read at the start, your app opens as usual, and the session reads it when the user comes to

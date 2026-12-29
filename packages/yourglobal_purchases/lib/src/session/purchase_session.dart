@@ -1298,16 +1298,24 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   }
 
   /// The store's own page for this plan: Apple's manage sheet, Google's prompt for the product,
-  /// else the address the backend gave. False when nothing opened.
+  /// else the address the backend gave. A plan bought in the other store (in Google Play, and this
+  /// is an iPhone) can be cancelled only there, and the store of this phone does not show it: the
+  /// other store's page opens in the browser. False when nothing opened.
   Future<bool> openManage(String plan) async {
+    final page = manageFallback(plan);
     try {
-      return await gateway.openManage(
-        productId: productIdOfPlan(plan),
-        fallback: manageFallback(plan),
-      );
+      if (_boughtInOtherStore(plan)) return page != null && await _launch(page);
+      return await gateway.openManage(productId: productIdOfPlan(plan), fallback: page);
     } on Exception {
       return false;
     }
+  }
+
+  bool _boughtInOtherStore(String plan) {
+    const stores = {'google', 'apple'};
+    final bought = _view.value[plan]?.store;
+    final here = gateway.kind.vendor;
+    return stores.contains(bought) && stores.contains(here) && bought != here;
   }
 
   /// The ISO 8601 period of the plan's store product here (`P1M`), or null when the products are

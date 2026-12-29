@@ -466,6 +466,32 @@ void main() {
       expect(r3.session.pendingNotice, isNull);
     });
 
+    test('buyer: Bought on another phone, in the other store (cancel opens that store)', () async {
+      const google = 'https://play.google.com/store/account/subscriptions';
+      const apple = 'https://apps.apple.com/account/subscriptions';
+      for (final (kind, boughtIn, page) in [
+        (StoreKind.appStore, 'google', google),
+        (StoreKind.macAppStore, 'google', google),
+        (StoreKind.play, 'apple', apple),
+      ]) {
+        final r = await Rig.make(kind: kind);
+        r.server.setPlan('plus', until: DateTime.utc(2027, 1, 20, 12), store: boughtIn);
+        await r.session.refreshEntitlements();
+        expect(await r.session.openManage('plus'), isTrue, reason: '$kind');
+        expect(r.launched.map((u) => '$u'), [page], reason: '$kind');
+        expect(r.store.manageCalls, isEmpty, reason: '$kind shows no plan of the other store');
+      }
+      // A plan of this phone's own store is that store's to show.
+      for (final (kind, boughtIn) in [(StoreKind.appStore, 'apple'), (StoreKind.play, 'google')]) {
+        final r = await Rig.make(kind: kind);
+        r.server.setPlan('plus', until: DateTime.utc(2027, 1, 20, 12), store: boughtIn);
+        await r.session.refreshEntitlements();
+        expect(await r.session.openManage('plus'), isTrue, reason: '$kind');
+        expect(r.launched, isEmpty, reason: '$kind');
+        expect(r.store.manageCalls, hasLength(1), reason: '$kind');
+      }
+    });
+
     test('buyer: Bought on the web (the claim link, then sign in)', () async {
       late Rig r;
       var signIns = 0;
