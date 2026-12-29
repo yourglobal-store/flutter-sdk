@@ -82,6 +82,9 @@ class AccountStrings {
 
   String get title => _t('Your plan', 'Jouw abonnement');
   String get noPlan => _t('You have no plan.', 'Je hebt geen abonnement.');
+  String get checkingPlan => _t('Checking your plan…', 'We kijken welk abonnement je hebt…');
+  String get planNotRead =>
+      _t('We could not check your plan.', 'We konden niet zien welk abonnement je hebt.');
   String running(String plan) => _t('You have $plan.', 'Je hebt $plan.');
   String renewsOn(String plan, String date) =>
       _t('$plan renews on $date.', '$plan wordt verlengd op $date.');

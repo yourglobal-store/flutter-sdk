@@ -73,6 +73,44 @@ void _grace(FakeBackendServer s) => s.setPlan(
 );
 
 void main() {
+  testWidgets('buyer: Nobody has said yet what they have (never "no plan" before the answer)', (
+    t,
+  ) async {
+    const none = 'You have no plan.', checking = 'Checking your plan…';
+    const failed = 'We could not check your plan.';
+    final r = (await t.runAsync(() async {
+      final r = await Rig.make(start: false);
+      r.server.setPlan('plus', until: _feb3, store: 'google');
+      await r.session.load();
+      return r;
+    }))!;
+    await _show(t, AccountCenter(session: r.session));
+    expect(find.text(checking), findsOneWidget);
+    expect(find.text(none), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+
+    // The backend cannot be reached: the screen says that, and asks again on a tap.
+    r.server.online = false;
+    await t.runAsync(r.session.refreshEntitlements);
+    await t.pumpAndSettle();
+    expect(find.text(failed), findsOneWidget);
+    expect(find.text(none), findsNothing);
+    r.server.online = true;
+    await _tap(t, 'Try again');
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await t.pumpAndSettle();
+    expect(find.text('Plus renews on 3 February.'), findsOneWidget);
+    expect(find.text(failed), findsNothing);
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets('buyer: Has nothing (the backend said so)', (t) async {
+    final r = await _rig(t);
+    await _show(t, AccountCenter(session: r.session));
+    expect(find.text('You have no plan.'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
   testWidgets('buyer: Payment fails (grace): a banner with Update payment that opens the store', (
     t,
   ) async {

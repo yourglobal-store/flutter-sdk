@@ -1133,15 +1133,29 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
 
   // ---- What the user has
 
+  /// Whether nobody has said yet what this user has: they are signed in, [view] holds no answer and
+  /// the asking has not ended. A screen must not say "no plan" then. When it is over and there is
+  /// still no answer, the backend could not be reached.
+  bool get checkingPlan => signedIn && _view.value.answer == null && !_planAsked;
+  bool _planAsked = false;
+
   /// Asks the backend what the user may use, checks the signature and puts the answer in [view].
   /// Never throws.
   Future<EntitlementView> refreshEntitlements() async {
     _refreshed = _clock();
+    if (_view.value.answer == null && _planAsked) {
+      _planAsked = false;
+      _notify();
+    }
     try {
       _applyView(await backend.entitlements());
     } on Exception {
       // A 4xx the user must see is the app's to handle (their sign-in ended); the kept answer stays
       // in use.
+    }
+    if (!_planAsked) {
+      _planAsked = true;
+      _notify();
     }
     return _view.value;
   }
@@ -1189,6 +1203,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// The user signed in (the app's sign-in finished): what was waiting for them is verified and
   /// what is offered is asked again.
   Future<void> onSignedIn() async {
+    _planAsked = false; // of this user nobody has asked anything yet
     await start();
     await backend.load();
     try {

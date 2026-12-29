@@ -82,8 +82,23 @@ class _AccountCenterState extends State<AccountCenter> {
             ),
             const SizedBox(height: 8),
             PlanNoticeCard(s),
+            // "No plan" is something the backend says. Without its answer nobody knows.
             if (plans.isEmpty)
-              Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(t.noPlan)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  answer != null || !s.signedIn
+                      ? t.noPlan
+                      : s.checkingPlan
+                      ? t.checkingPlan
+                      : t.planNotRead,
+                ),
+              ),
+            if (answer == null && s.signedIn && !s.checkingPlan)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton(onPressed: s.refreshEntitlements, child: Text(t.tryAgain)),
+              ),
             for (final p in plans) ...[
               PlanTile(s, p, showCancel: true, onSubscribe: widget.onSubscribe),
               PriceRiseTile(s, p),

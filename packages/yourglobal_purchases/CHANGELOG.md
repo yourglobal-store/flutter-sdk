@@ -1,3 +1,9 @@
+## 0.2.3
+
+- `AccountCenter` no longer says "You have no plan" to a signed-in user while the backend has not answered. It says that
+  it is checking, and offers "Try again" when the backend cannot be reached. `PurchaseSession.checkingPlan` tells your
+  own screens the same.
+
 ## 0.2.2
 
 - Cancel and Update payment open the store where the plan was bought. A plan from Google Play opened Apple's list on an
