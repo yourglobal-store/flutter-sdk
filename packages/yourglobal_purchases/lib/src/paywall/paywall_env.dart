@@ -72,6 +72,8 @@ class PaywallEnv {
     this.assetImage,
     this.assetUrl,
     this.onPlayVideo,
+    this.videoPlayer,
+    this.appParts = const {},
     this.onPick,
     this.highlight,
   });
@@ -103,6 +105,12 @@ class PaywallEnv {
   final ImageProvider Function(String asset, {required bool dark})? assetImage;
   final Uri? Function(String asset)? assetUrl;
   final void Function(Uri url)? onPlayVideo;
+
+  /// The app's own player, drawn in the place of a film's picture after a tap on it.
+  final Widget Function(BuildContext context, Uri url)? videoPlayer;
+
+  /// The widgets the app draws itself inside the paywall, by the name a component gives.
+  final Map<String, WidgetBuilder> appParts;
 
   /// Pick mode (the editor's preview): a tap on a component says its path and does nothing else.
   final void Function(String path)? onPick;

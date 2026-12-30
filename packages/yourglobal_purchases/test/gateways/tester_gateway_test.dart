@@ -24,7 +24,7 @@ void main() {
   });
 
   test(
-    'a tester has the test store, which sells whatever the manifest offers and sends no proof',
+    'a tester has the test store, which sells whatever the manifest offers and names each purchase itself',
     () async {
       tester = true;
       expect(gateway.kind, StoreKind.test);
@@ -38,7 +38,7 @@ void main() {
       expect(await gateway.buy(products.first, accountId: 'u1'), isTrue);
       await Future<void>.delayed(Duration.zero);
       expect(seen.single.store, StoreKind.test);
-      expect(seen.single.proof, '');
+      expect(seen.single.proof, startsWith('test-'));
       expect(real.buyCalls, isEmpty, reason: 'no money, no store');
     },
   );

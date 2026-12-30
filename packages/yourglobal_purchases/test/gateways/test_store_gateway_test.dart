@@ -51,25 +51,28 @@ void main() {
     expect(products.single.price, '€4,99');
   });
 
-  test('buy answers true, and the purchase arrives after one microtask, with no proof', () async {
-    final seen = <StorePurchase>[];
-    final sub = gateway.purchases.listen(seen.add);
-    addTearDown(sub.cancel);
+  test(
+    'buy answers true, and the purchase arrives after one microtask, under a name of its own',
+    () async {
+      final seen = <StorePurchase>[];
+      final sub = gateway.purchases.listen(seen.add);
+      addTearDown(sub.cancel);
 
-    final accepted = await gateway.buy(monthly, accountId: 'acct-1');
-    expect(accepted, isTrue);
-    expect(bought, ['plus.month']);
-    await Future<void>.delayed(Duration.zero);
+      final accepted = await gateway.buy(monthly, accountId: 'acct-1');
+      expect(accepted, isTrue);
+      expect(bought, ['plus.month']);
+      await Future<void>.delayed(Duration.zero);
 
-    final p = seen.single;
-    expect(p.status, StorePurchaseStatus.purchased);
-    expect(p.store, StoreKind.test);
-    expect(p.proof, '');
-    expect(p.productId, 'plus.month');
-    expect(p.accountId, 'acct-1');
-    expect(p.needsFinish, isFalse);
-    expect(p.isSuccessful, isTrue);
-  });
+      final p = seen.single;
+      expect(p.status, StorePurchaseStatus.purchased);
+      expect(p.store, StoreKind.test);
+      expect(p.proof, startsWith('test-'), reason: 'a name, and nothing a store would check');
+      expect(p.productId, 'plus.month');
+      expect(p.accountId, 'acct-1');
+      expect(p.needsFinish, isFalse);
+      expect(p.isSuccessful, isTrue);
+    },
+  );
 
   test('the purchase is not there before the microtask', () async {
     final seen = <StorePurchase>[];
@@ -96,18 +99,18 @@ void main() {
     await gateway.finish(seen.single);
     await gateway.buy(yearly);
     await Future<void>.delayed(Duration.zero);
+    final names = [for (final p in seen) p.proof];
+    expect(names.toSet(), hasLength(2), reason: 'two purchases, two names');
     seen.clear();
 
     await gateway.restore();
     await Future<void>.delayed(Duration.zero);
     expect(seen.map((p) => p.productId), ['plus.month', 'plus.year']);
     expect(
-      seen.every(
-        (p) =>
-            p.status == StorePurchaseStatus.restored && p.proof == '' && p.store == StoreKind.test,
-      ),
+      seen.every((p) => p.status == StorePurchaseStatus.restored && p.store == StoreKind.test),
       isTrue,
     );
+    expect(seen.map((p) => p.proof), names, reason: 'the same purchase, so it gives once');
     expect(seen.first.accountId, 'acct-1');
   });
 }

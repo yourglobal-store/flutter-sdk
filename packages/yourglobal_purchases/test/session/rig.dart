@@ -50,6 +50,8 @@ class Rig {
     Locale? locale,
     bool start = true,
     bool play = false,
+    String? appVersion,
+    void Function(PaywallEvent event)? onEvent,
   }) async {
     final clock = TestClock(DateTime.utc(2026, 12, 19, 12));
     final srv = server ?? FakeBackendServer(clock: () => clock.now);
@@ -113,6 +115,9 @@ class Rig {
       random: _Fixed(),
       locale: locale,
       onSignInRequested: onSignInRequested,
+      appVersion: appVersion,
+      onEvent: onEvent,
+      prefetchPictures: false,
       launch: (u) async {
         launched.add(u);
         return true;

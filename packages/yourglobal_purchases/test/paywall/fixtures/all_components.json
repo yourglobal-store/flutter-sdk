@@ -1,5 +1,5 @@
 {
- "schema": 1,
+ "schema": 2,
  "default_locale": "en",
  "theme": {
   "background": {
@@ -58,7 +58,8 @@
    "privacy": "Privacy",
    "web": "Pay on the web",
    "signin": "Already bought? Sign in",
-   "hologram": "Never drawn"
+   "hologram": "Never drawn",
+   "own": "Your own plants, drawn by the app"
   }
  },
  "steps": [
@@ -98,6 +99,11 @@
      "poster": "/assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/400",
      "alt": "vid",
      "ratio": 1.5
+    },
+    {
+     "type": "app_part",
+     "name": "my_plants",
+     "words": "own"
     },
     {
      "type": "icon",

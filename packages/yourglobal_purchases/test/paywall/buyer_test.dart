@@ -66,7 +66,10 @@ void main() {
     await tester.pump();
     expect(find.text('Start the free trial'), findsOneWidget);
     expect(
-      find.text('Free for 1 week, then €39.99 a year. Renews every year until you cancel.'),
+      find.text(
+        'Free for 1 week, then €39.99 a year. Renews every year until you cancel. '
+        'Cancel before 26 December and you pay nothing. You cancel in Google Play, under Subscriptions.',
+      ),
       findsOneWidget,
     );
     // The same user who has had it: the store sends no offer, and the words go.

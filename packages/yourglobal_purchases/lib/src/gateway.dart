@@ -30,7 +30,9 @@ abstract interface class StoreGateway {
   /// [replacing] is the purchase a plan change moves from (month to year).
   Future<bool> buy(StoreProduct product, {String? accountId, StorePurchase? replacing});
 
-  /// Tells the store the purchase was honoured.
+  /// Tells the store the purchase was honoured, and that it was used up when it is one that is
+  /// bought again ([StorePurchase.boughtAgain]). Throws when the store could not be told: the session
+  /// keeps the purchase and does it again later.
   Future<void> finish(StorePurchase purchase);
 
   /// Asks the store to replay what this account owns; the results arrive on [purchases] as
@@ -49,12 +51,20 @@ abstract interface class StoreGateway {
   void dispose();
 }
 
-/// A store whose subscriptions have offers the catalog can name (Play).
+/// A store whose subscriptions have offers the catalog can name: a Google Play offer, or an App
+/// Store win-back offer.
 abstract interface class NamesOffers {
-  /// The offer id the catalog names, by product id as it is queried (`plus:monthly`). Set before
-  /// [StoreGateway.queryProducts]; a product the user is not offered it on keeps what the store
-  /// offers them.
-  set offerIds(Map<String, String> ids);
+  /// The product [productId], as it was queried (`plus:monthly`), with the offer [offerId] on it.
+  /// Null when the store does not give this user that offer: they then see the product as
+  /// [StoreGateway.queryProducts] gave it. Asked for one package at a time, because two packages
+  /// may sell one product, and only one of them with the offer.
+  Future<StoreProduct?> withOffer(String productId, String offerId);
+}
+
+/// A store with a place to redeem a code.
+abstract interface class RedeemsCodes {
+  /// Opens it. What the code gives arrives on [StoreGateway.purchases]. False when nothing opened.
+  Future<bool> redeemCode();
 }
 
 /// A store that is not there: Linux, the web, a phone with no Play Services. It says that nothing

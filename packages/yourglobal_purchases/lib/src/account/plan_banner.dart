@@ -34,8 +34,8 @@ bool _trialEnding(PurchaseSession session, Entitlement e) {
   return left > Duration.zero && left <= _trialNotice;
 }
 
-/// A banner for the plans that need the user (payment failed, stopped, paused) and for the one
-/// message that a plan ended. Draws nothing when there is nothing to say. An app places it on its
+/// A banner for the plans that need the user (payment failed, stopped, paused, a trial or a pass that
+/// is about to end) and for the one message that a plan ended. Draws nothing when there is nothing to say. An app places it on its
 /// own screens.
 class PlanBanner extends StatelessWidget {
   const PlanBanner(this.session, {super.key, this.onSubscribe});
@@ -56,7 +56,10 @@ class PlanBanner extends StatelessWidget {
             ? const <String>[]
             : [
                 for (final e in answer.byName.values)
-                  if (_attention.contains(e.state) || _trialEnding(session, e)) e.name,
+                  if (_attention.contains(e.state) ||
+                      _trialEnding(session, e) ||
+                      session.passEnding(e.name) != null)
+                    e.name,
               ];
         final rises = answer == null
             ? const <String>[]
@@ -106,7 +109,8 @@ class PlanNoticeCard extends StatelessWidget {
 /// One plan in words: what state it is in, when it ends or renews, and the one button that fixes
 /// it. [showCancel] adds the way out. In the last two days of a trial it says so instead: "Your
 /// trial ends on 3 February. Subscribe to keep Plus." for a trial that needs no card, "Plus starts
-/// on 3 February: €4.99 a month." for a store's.
+/// on 3 February: €4.99 a month." for a store's. Near the end of a pass it offers the same one again:
+/// "Plus ends on 14 April. Add 120 days for €11.99."
 class PlanTile extends StatefulWidget {
   const PlanTile(this.session, this.plan, {super.key, this.showCancel = false, this.onSubscribe});
 
@@ -185,6 +189,12 @@ class _PlanTileState extends State<PlanTile> {
         );
       }
     }
+    // A new pass counts from the end of the one that runs, so buying early loses no day.
+    final again = s.passEnding(widget.plan) == null ? null : s.passAgain(widget.plan);
+    if (again != null) {
+      icon = Icons.schedule;
+      text = '${t.endsOn(label, date)} ${t.addTime(t.days(again.days), again.product!.price)}';
+    }
     final canCancel = widget.showCancel && byStore && e.renews && e.state == 'active';
     return _Panel(
       icon: icon,
@@ -192,6 +202,11 @@ class _PlanTileState extends State<PlanTile> {
       actions: [
         if (subscribe)
           FilledButton(onPressed: () => widget.onSubscribe!(widget.plan), child: Text(t.subscribe)),
+        if (again != null)
+          FilledButton(
+            onPressed: s.status.isOpen ? null : () => s.buyPassAgain(widget.plan),
+            child: Text(t.buyAgain),
+          ),
         if (action != null && byStore) FilledButton(onPressed: _manage, child: Text(action)),
         if (canCancel) OutlinedButton(onPressed: _manage, child: Text(t.cancel(label))),
       ],

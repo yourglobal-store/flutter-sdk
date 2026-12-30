@@ -247,7 +247,10 @@ void main() {
       ];
       await pumpPaywall(tester, shop(), trial);
       expect(
-        find.text('Free for 7 days, then €39.99 a year. Renews every year until you cancel.'),
+        find.text(
+          'Free for 7 days, then €39.99 a year. Renews every year until you cancel. '
+          'Cancel before 26 December and you pay nothing. You cancel in Google Play, under Subscriptions.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Start the free trial'), findsOneWidget);
@@ -322,7 +325,7 @@ void main() {
         tester,
         miniDoc(
           body: [
-            node('text', {'words': 'v'}),
+            node('button', {'words': 'v', 'action': 'close'}),
           ],
           words: {
             'en': {'v': '[{{offer_price}}|{{offer_period}}|{{offer_ends}}]'},
@@ -357,7 +360,7 @@ void main() {
         tester,
         miniDoc(
           body: [
-            node('text', {'words': 'v'}),
+            node('button', {'words': 'v', 'action': 'close'}),
           ],
           words: {
             'en': {'v': '[{{offer_price}}|{{offer_period}}|{{offer_ends}}]'},
@@ -365,7 +368,7 @@ void main() {
         ),
         ends,
       );
-      expect(find.text('[€0.99|1 month|3 Feb 2027]'), findsOneWidget);
+      expect(find.text('[€0.99|1 month|3 February]'), findsOneWidget);
     },
   );
 
@@ -422,11 +425,15 @@ void main() {
         node('text', {'words': 'a'}),
         node('text', {'words': 'b'}),
         node('text', {'words': 'missing'}),
+        node('text', {'words': 'c'}),
+        node('button', {'words': 'd', 'action': 'close'}),
       ],
       words: {
         'en': {
-          'a': '{{app}}/{{plan}}/{{values.seats}}/{{values.nope}}/{{nonsense}}/{{ saving }}',
+          'a': '{{app}}/{{plan}}/{{values.seats}}/{{ saving }}',
           'b': 'English only',
+          'c': 'Keep all {{values.nope}} plants',
+          'd': 'Go {{values.nope}}/{{nonsense}}',
         },
         'nl': {'a': 'NL {{app}}'},
         'nl-BE': {'a': 'BE {{app}}'},
@@ -434,8 +441,11 @@ void main() {
     );
     final host = FakePaywallHost(selected: 'year')..values = {'seats': 5};
     await pumpPaywall(tester, doc, host);
-    // 3.33 against 4.99 a month is 33 percent; an unknown name and a missing value are nothing.
-    expect(find.text('Acme/Plus/5///33%'), findsOneWidget);
+    // 3.33 against 4.99 a month is 33 percent.
+    expect(find.text('Acme/Plus/5/33%'), findsOneWidget);
+    // A text about a value that is not there is left out; a button only loses the value.
+    expect(find.textContaining('Keep all'), findsNothing);
+    expect(find.text('Go /'), findsOneWidget);
     expect(find.text('English only'), findsOneWidget);
     // A key nowhere draws nothing and nothing crashes.
     expect(tester.takeException(), isNull);
@@ -451,7 +461,7 @@ void main() {
     // Saving: only with more than one subscription and at least 5 percent.
     final saving = miniDoc(
       body: [
-        node('text', {'words': 's'}),
+        node('button', {'words': 's', 'action': 'close'}),
       ],
       words: {
         'en': {'s': '[{{saving}}]'},
@@ -550,7 +560,7 @@ void main() {
       for (final (status, words) in <(PurchaseStatus, String)>[
         (const PurchaseBuying('year'), 'Checking your purchase…'),
         (const PurchaseVerifying(), 'Checking your purchase…'),
-        (const PurchaseDeferred(), 'We have your payment and are still activating it'),
+        (const PurchaseDeferred(), 'We have your payment and are still activating your purchase'),
         (
           const PurchasePending(),
           'Waiting for your payment to be confirmed. Nothing is charged until it is.',

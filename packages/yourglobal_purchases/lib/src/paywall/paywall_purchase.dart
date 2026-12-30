@@ -13,12 +13,48 @@ import '../model.dart';
 import 'paywall_build.dart';
 import 'paywall_document.dart';
 import 'paywall_env.dart';
+import 'paywall_vars.dart';
 
 /// What is charged, in the store's own figures: "Free for 7 days, then €29.99 a year. Renews every
 /// year until you cancel."
-String chargeLine(PaywallStrings s, StoreProduct product) {
+///
+/// After a free trial it says until when and where it is stopped without paying: "Cancel before 13
+/// May and you pay nothing. You cancel in Google Play, under Subscriptions." The date is there for a
+/// trial counted in days or weeks. A pass of [days] says when it ends by itself.
+String chargeLine(
+  PaywallStrings s,
+  StoreProduct product, {
+  int days = 0,
+  DateTime? now,
+  StoreKind? store,
+  DateTime? runsUntil,
+}) {
+  if (product.period == null) {
+    final ends = now == null ? null : passEnds(days, now, runsUntil);
+    return ends == null
+        ? s.oneTime(product.price)
+        : s.oneTimePass(product.price, s.date(ends, now: now));
+  }
+  final charged = _charged(s, product);
+  if (product.intro?.kind != IntroKind.free || now == null) return charged;
+  final before = cancelBefore(product, now, store);
+  return [
+    charged,
+    before != null
+        ? s.cancelBy(s.date(before, now: now))
+        : (wantsADayEarly(store) ? s.cancelDayEarly : s.cancelInTime),
+    ?switch (store) {
+      StoreKind.play => s.wherePlay,
+      StoreKind.appStore => s.whereIos,
+      StoreKind.macAppStore => s.whereMac,
+      _ => null,
+    },
+    // Chinese and Japanese put no space after a full stop.
+  ].join(charged.endsWith('。') ? '' : ' ');
+}
+
+String _charged(PaywallStrings s, StoreProduct product) {
   final period = product.period;
-  if (period == null) return s.oneTime(product.price);
   if (IsoPeriod.parse(period) == null) return s.chargeUnknown(product.price);
   final per = s.period(period), every = s.every(period);
   final intro = product.intro;
@@ -69,7 +105,7 @@ Widget? buildPurchase(BuildContext context, PaywallEnv env, PaywallNode node) {
   switch (status) {
     case PurchaseNoStore():
       return _Column(children: [say(s.noStore, live: true)]);
-    case PurchaseEntitled(:final plan, :final provisional):
+    case PurchaseEntitled(:final plan, :final provisional, :final isPack):
       final name = plan.isNotEmpty ? env.host.planLabel(plan) : env.host.planName;
       return _Column(
         children: [
@@ -82,7 +118,7 @@ Widget? buildPurchase(BuildContext context, PaywallEnv env, PaywallNode node) {
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
-                    s.entitled(name),
+                    isPack ? s.entitledPack : s.entitled(name),
                     style: paywallTextStyle(context, 'heading', c.text),
                   ),
                 ),
@@ -111,7 +147,17 @@ Widget? buildPurchase(BuildContext context, PaywallEnv env, PaywallNode node) {
       break;
   }
 
-  final charge = product == null ? null : chargeLine(s, product);
+  final package = env.selected;
+  final charge = product == null || package == null
+      ? null
+      : chargeLine(
+          s,
+          product,
+          days: package.days,
+          now: env.host.now(),
+          store: env.host.storeKind,
+          runsUntil: env.host.planEnds(package.plan),
+        );
   final chargeText = charge == null ? const <Widget>[] : [say(charge, style: caption())];
 
   if (status.isOpen) {
@@ -159,9 +205,16 @@ Widget? buildPurchase(BuildContext context, PaywallEnv env, PaywallNode node) {
       ? trial
       : (words.isNotEmpty ? words : s.continueWord);
   final failed = status is PurchaseFailed && !status.cancelled;
+  // Restore was pressed here and there was nothing to restore: without a word the button looks dead.
+  final restored = switch (env.host.lastRestore) {
+    RestoreOutcome.nothing => s.restoreNothing,
+    RestoreOutcome.anotherAccount => s.refusedOther,
+    _ => null,
+  };
   return _Column(
     children: [
       if (failed) say(s.failed, live: true),
+      if (restored != null && !failed) say(restored, live: true),
       _ActionButton(
         label: label,
         run: product == null || !env.host.productsLoaded ? null : env.host.buy,

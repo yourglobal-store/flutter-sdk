@@ -11,6 +11,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../l10n/paywall_strings.dart';
 import '../model.dart';
 import 'paywall_build.dart';
 import 'paywall_document.dart';
@@ -120,7 +121,7 @@ class _Info {
     }
     return _Info(
       package: p,
-      name: product == null ? _title(p.id) : s.planName(product.period),
+      name: _name(s, p),
       price: product?.price ?? '',
       period: product == null ? '' : s.period(product.period),
       perMonthLine: perMonthText,
@@ -130,6 +131,18 @@ class _Info {
       enabled: product != null,
       unavailable: s.unavailable,
     );
+  }
+
+  /// "Monthly" for a subscription, "30 days" for a pass, the store's own name for a pack, "One-time"
+  /// for what is bought once and kept.
+  static String _name(PaywallStrings s, PaywallPackage p) {
+    final product = p.product;
+    if (product == null) return _title(p.id);
+    if (product.period == null) {
+      if (p.days > 0) return s.days(p.days);
+      if (p.uses > 0) return product.title.isEmpty ? _title(p.id) : product.title;
+    }
+    return s.planName(product.period);
   }
 
   static String _title(String id) => id.isEmpty ? id : id[0].toUpperCase() + id.substring(1);

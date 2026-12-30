@@ -20,26 +20,25 @@ import 'dart:convert';
 import 'dart:math' show Random, min, pow;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleListener, Locale;
+import 'package:flutter/widgets.dart'
+    show
+        AppLifecycleListener,
+        ImageConfiguration,
+        ImageStreamListener,
+        Locale,
+        NetworkImage,
+        WidgetsBinding;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 import 'package:yourglobal_app/yourglobal_app.dart';
 
 import '../gateway.dart';
 import '../model.dart';
+import '../paywall/paywall_document.dart' show PaywallDocument, supportedSchema;
+import '../paywall_event.dart';
+import '../paywall_outcome.dart';
 import 'purchase_queue.dart';
 
-/// What a restore found.
-enum RestoreOutcome {
-  /// The store had purchases, and they went to the backend.
-  found,
-
-  /// The store had none for this account.
-  nothing,
-
-  /// The store has purchases that the backend holds under another account: the user signs in to
-  /// that one.
-  anotherAccount,
-}
+part 'open_paywall.dart';
 
 /// Why a plan that was running no longer is.
 enum PlanEndReason {
@@ -136,6 +135,9 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     Future<void> Function(Duration)? sleep,
     Random? random,
     this.locale,
+    this.appVersion,
+    this.onEvent,
+    this.prefetchPictures = true,
     this.onSignInRequested,
     this.onClose,
     Future<bool> Function(Uri url)? launch,
@@ -164,6 +166,19 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   final Map<String, String> planNames;
 
   final Locale? locale;
+
+  /// The version of the app (`2.4.0`), for a rule in the dashboard that asks for one. Without it such
+  /// a rule never holds.
+  final String? appVersion;
+
+  /// Told what happens around a paywall, for the app's own analytics. It is never waited for, and an
+  /// error in it never reaches a purchase.
+  final void Function(PaywallEvent event)? onEvent;
+
+  /// Whether the pictures of the paywalls are fetched when the session has started, so that the
+  /// first paywall opens complete. An app that hands in its own pictures (`assetImage`) turns it
+  /// off.
+  final bool prefetchPictures;
 
   /// The app shows its sign-in and answers whether the user signed in. Called before a purchase is
   /// bought with nobody signed in.
@@ -195,6 +210,10 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   static const String _kPlans = 'ygp.plans.v1';
   static const String _kTrial = 'ygp.trial_used.v1';
   static const String _kPaywallHash = 'ygp.paywall_hash.';
+  static const String _kShows = 'ygp.shows.v1';
+  static const String _kSecond = 'ygp.second_offer.v1';
+  static const String _kPasses = 'ygp.passes.v1';
+  static const String _kDocuments = 'ygp.documents.v1';
 
   StreamSubscription<StorePurchase>? _sub;
   AppLifecycleListener? _life;
@@ -214,6 +233,8 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
 
   Offerings? _offerings;
   final Map<String, StoreProduct> _products = {};
+  // The products with an offer that one package names, by `product/offer`.
+  final Map<String, StoreProduct> _offered = {};
   bool _productsLoaded = false;
   bool _available = true;
   String? _country;
@@ -229,6 +250,20 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   bool _restoring = false;
   final Set<String> _restoreProofs = {};
   bool _buyBusy = false;
+  bool _redeeming = false;
+
+  // What the store's sheet is open for, and from where.
+  ({PaywallPackage package, String? view, String? subject, OpenPaywall? from})? _buying;
+  final Map<String, OpenPaywall> _openPaywalls = {};
+
+  // When the app opened a paywall by itself, by placement; the offerings that were shown as a second
+  // offer; the last time the user closed a paywall and bought nothing.
+  Map<String, List<DateTime>> _shows = {};
+  Set<String> _secondSeen = {};
+  DateTime? _lastNo;
+
+  // The purchase of the last pass this phone bought, by plan.
+  Map<String, String> _passes = {};
 
   Future<void>? _flushRun;
   bool _flushAgain = false;
@@ -256,10 +291,17 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
 
   /// The purchases the store took money for that the backend has not honoured, as the queue says
   /// (never with the proof).
-  List<QueuedPurchase> get queued => _queue.items;
+  List<QueuedPurchase> get queued => [
+    for (final q in _queue.items)
+      if (!q.honoured) q,
+  ];
 
   /// What the last restore found.
+  @override
   RestoreOutcome? get lastRestore => _lastRestore;
+
+  @override
+  StoreKind get storeKind => gateway.kind;
 
   /// Whether the offerings shown are the last answer kept, because the backend could not be
   /// reached.
@@ -288,28 +330,31 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   Map<String, Object?> get values => _currentPlacement?.values ?? const {};
 
   @override
-  List<PaywallPackage> get packages {
-    final p = _currentPlacement;
-    if (p == null) return const [];
-    return [
-      for (final pkg in p.packages)
-        PaywallPackage(
-          id: pkg.id,
-          purchase: pkg.purchase,
-          plan: pkg.plan,
-          product: _products[_productIdOf(pkg)],
-        ),
-    ];
-  }
+  List<PaywallPackage> get packages => _packagesOf(_currentPlacement);
+
+  List<PaywallPackage> _packagesOf(Placement? p, {String? subject}) => [
+    for (final pkg in p?.packages ?? const <OfferingPackage>[])
+      PaywallPackage(
+        id: pkg.id,
+        purchase: pkg.purchase,
+        plan: pkg.plan,
+        days: pkg.subscription ? 0 : pkg.days,
+        uses: pkg.uses,
+        // Bought for one result of the app: with none named the backend could not give it, so it is
+        // not for sale.
+        product: pkg.consumable && !pkg.belongsToUser && subject == null ? null : _productFor(pkg),
+      ),
+  ];
 
   @override
   bool get productsLoaded => _productsLoaded;
 
   @override
-  String? get selectedId {
-    final p = _currentPlacement;
+  String? get selectedId => _selectedOf(_currentPlacement, _selected);
+
+  static String? _selectedOf(Placement? p, String? chosen) {
     if (p == null) return null;
-    if (_selected != null && p.packages.any((k) => k.id == _selected)) return _selected;
+    if (chosen != null && p.packages.any((k) => k.id == chosen)) return chosen;
     if (p.selected.isNotEmpty && p.packages.any((k) => k.id == p.selected)) return p.selected;
     return p.packages.isEmpty ? null : p.packages.first.id;
   }
@@ -318,6 +363,10 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   void select(String packageId) {
     if (_selected == packageId) return;
     _selected = packageId;
+    _emit(
+      PaywallEventType.packageSelected,
+      package: packages.where((k) => k.id == packageId).firstOrNull,
+    );
     _notify();
   }
 
@@ -381,9 +430,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     final named = planNames[plan];
     if (named != null) return named;
     final known = <String>{
-      ...?_offerings?.placements.values
-          .expand((p) => p.packages.map((k) => k.plan))
-          .where((s) => s.isNotEmpty),
+      ..._allPackages.map((k) => k.plan).where((s) => s.isNotEmpty),
       ...?_view.value.answer?.byName.keys,
     };
     if (known.length <= 1 || plan.toLowerCase() == planName.toLowerCase()) return planName;
@@ -442,6 +489,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     if (!_storeReady.isCompleted) _storeReady.complete();
     await refreshEntitlements();
     await flush(force: false);
+    unawaited(_prefetch());
   }
 
   /// While the app is in the background a purchase can be approved and a plan can end, so the
@@ -452,6 +500,11 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     try {
       _life = AppLifecycleListener(
         onResume: () {
+          if (_redeeming) {
+            // A code redeemed outside the app is an ordinary purchase the store has to be asked for.
+            _redeeming = false;
+            gateway.restore().ignore();
+          }
           unawaited(flush());
           final last = _refreshed;
           if (last != null && _clock().difference(last).abs() < const Duration(minutes: 1)) return;
@@ -499,6 +552,21 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     _notice = PlanEndedNotice.fromJson(_decode(await _storage.read(_kNotice)));
     final plans = _decode(await _storage.read(_kPlans));
     _plansSeen = plans is Map ? plans.cast<String, Object?>() : {};
+    final shows = _decode(await _storage.read(_kShows));
+    _shows = {
+      if (shows is Map)
+        for (final e in shows.entries)
+          if (e.value is List)
+            '${e.key}': [for (final t in e.value as List) ?DateTime.tryParse('$t')],
+    };
+    final second = _decode(await _storage.read(_kSecond));
+    _secondSeen = {if (second is List) ...second.whereType<String>()};
+    final passes = _decode(await _storage.read(_kPasses));
+    _passes = {
+      if (passes is Map)
+        for (final e in passes.entries)
+          if (e.value is String) '${e.key}': e.value as String,
+    };
   }
 
   static Object? _decode(String? raw) {
@@ -514,7 +582,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// verifying restarts deferred; a store sheet that was open is gone, and the store replays it if
   /// it was paid.
   void _reconcile() {
-    final waiting = _queue.items.where((q) => !q.refused).toList();
+    final waiting = _queue.unanswered;
     final refused = _queue.items.where((q) => q.refused).toList();
     if (waiting.isNotEmpty) {
       _status = _waitingStatus(waiting);
@@ -562,51 +630,110 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
         _country = null;
       }
     }
-    try {
-      _offerings = await backend.offerings(country: _country, locale: _localeTag);
-    } on Exception {
-      // Nothing kept and no network: the packages stay empty and the products unloaded, so the
-      // paywall says so and offers Retry.
-    }
+    await _askOfferings();
     if (!_available) {
       _productsLoaded = true;
       if (_status is PurchaseIdle) _status = const PurchaseNoStore();
     } else if (_status is PurchaseNoStore) {
       _status = const PurchaseIdle();
     }
-    final offerings = _offerings;
-    if (_available && offerings != null) {
-      final ids = <String>{
-        for (final p in offerings.placements.values)
-          for (final k in p.packages)
-            if (_productIdOf(k).isNotEmpty) _productIdOf(k),
-      };
-      if (gateway case final NamesOffers named) {
-        named.offerIds = {
-          for (final p in offerings.placements.values)
-            for (final k in p.packages)
-              if (k.googleOffer.isNotEmpty) k.google: k.googleOffer,
-        };
-      }
-      try {
-        final found = ids.isEmpty ? const <StoreProduct>[] : await gateway.queryProducts(ids);
-        _products
-          ..clear()
-          ..addEntries(found.map((p) => MapEntry(p.id, p)));
-      } on Exception {
-        _products.clear();
-      }
-      // The store answered, or said it cannot: either way the paywall is no longer waiting.
-      _productsLoaded = true;
-    }
+    await _askProducts();
     _notify();
+  }
+
+  /// Asks the backend what is offered. With nothing kept and no network the packages stay empty and
+  /// the products unloaded, so the paywall says so and offers Retry.
+  Future<void> _askOfferings() async {
+    try {
+      _offerings = await backend.offerings(
+        country: _country,
+        locale: _localeTag,
+        appVersion: appVersion,
+        schema: supportedSchema,
+      );
+    } on Exception {
+      // The offerings kept stay.
+    }
+  }
+
+  /// Asks the store for every product that is offered, and for the offers that packages name.
+  Future<void> _askProducts() async {
+    if (!_available || _offerings == null) return;
+    final packages = _allPackages.toList();
+    final ids = <String>{
+      for (final k in packages)
+        if (_productIdOf(k).isNotEmpty) _productIdOf(k),
+    };
+    try {
+      final found = ids.isEmpty ? const <StoreProduct>[] : await gateway.queryProducts(ids);
+      final offered = <String, StoreProduct>{};
+      if (gateway case final NamesOffers named) {
+        for (final k in packages) {
+          final key = _offerKeyOf(k);
+          if (key == null || offered.containsKey(key)) continue;
+          final product = await named.withOffer(_productIdOf(k), _offerIdOf(k));
+          if (product != null) offered[key] = product;
+        }
+      }
+      _products
+        ..clear()
+        ..addEntries(found.map((p) => MapEntry(p.id, p)));
+      _offered
+        ..clear()
+        ..addAll(offered);
+    } on Exception {
+      _products.clear();
+      _offered.clear();
+    }
+    // The store answered, or said it cannot: either way the paywall is no longer waiting.
+    _productsLoaded = true;
+  }
+
+  /// Every package of every placement, those of a second offer too.
+  Iterable<OfferingPackage> get _allPackages sync* {
+    for (final p in _offerings?.placements.values ?? const <Placement>[]) {
+      yield* p.packages;
+      yield* p.onClose?.packages ?? const [];
+    }
+  }
+
+  String _offerIdOf(OfferingPackage k) =>
+      gateway.kind.vendor == 'google' ? k.googleOffer : k.appleOffer;
+
+  String? _offerKeyOf(OfferingPackage k) {
+    final id = _productIdOf(k), offer = _offerIdOf(k);
+    return id.isEmpty || offer.isEmpty ? null : '$id/$offer';
+  }
+
+  /// The product of a package: with the offer it names when the store gives this user that offer,
+  /// and otherwise as the store sells it to them.
+  StoreProduct? _productFor(OfferingPackage k) {
+    final p = _offered[_offerKeyOf(k)] ?? _products[_productIdOf(k)];
+    if (p == null || p.period == null || k.subscription) return p;
+    // The test store knows a product by its id alone, and calls each one a month: what the offering
+    // sells once has no period, and never reads as if it renews.
+    return StoreProduct(
+      id: p.id,
+      title: p.title,
+      price: p.price,
+      rawPrice: p.rawPrice,
+      currencyCode: p.currencyCode,
+      description: p.description,
+    );
   }
 
   StoreProduct? _productOf(String productId) =>
       _products[productId] ??
       _products.values.where((p) => _sameProduct(p.id, productId)).firstOrNull;
 
-  String _productIdOf(OfferingPackage k) => gateway.kind.vendor == 'google' ? k.google : k.apple;
+  String _productIdOf(OfferingPackage k) => _idAt(gateway.kind, k);
+
+  /// The id [store] sells [k] by. The test store sells whatever it is asked for, so an app that is on
+  /// Google Play alone can be tried in it as well.
+  static String _idAt(StoreKind store, OfferingPackage k) {
+    if (store.vendor == 'google') return k.google;
+    return store == StoreKind.test && k.apple.isEmpty ? k.google : k.apple;
+  }
 
   static bool _sameProduct(String packageProduct, String productId) =>
       packageProduct.isNotEmpty &&
@@ -618,10 +745,8 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// (`plus`), not the base plan (`plus:monthly`), because Play does not say which was bought: so
   /// more than one package may match, and the exact id comes first.
   List<String> _purchaseIdsFor(String productId, StoreKind store) {
-    final o = _offerings;
-    if (o == null) return const [];
-    String idOf(OfferingPackage k) => store.vendor == 'google' ? k.google : k.apple;
-    final all = [for (final p in o.placements.values) ...p.packages];
+    String idOf(OfferingPackage k) => _idAt(store, k);
+    final all = _allPackages.toList();
     final exact = [
       for (final k in all)
         if (idOf(k) == productId && productId.isNotEmpty) k.purchase,
@@ -633,33 +758,21 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     }.toList();
   }
 
+  /// Whether [p] is what the store's sheet was opened for, now or while its payment is pending.
+  bool _isBuying(StorePurchase p) =>
+      (_status is PurchaseBuying || _status is PurchasePending) &&
+      _sameProduct(_buying?.package.product?.id ?? '', p.productId);
+
   /// The purchase an update is, when it is certain: the package the session was buying, or the only
   /// package that matches.
   String? _purchaseHint(StorePurchase p) {
-    final st = _status;
-    final o = _offerings;
-    if (st is PurchaseBuying && o != null) {
-      String idOf(OfferingPackage k) => p.store.vendor == 'google' ? k.google : k.apple;
-      for (final pl in o.placements.values) {
-        for (final k in pl.packages) {
-          if (k.id == st.packageId && _sameProduct(idOf(k), p.productId)) return k.purchase;
-        }
-      }
-    }
+    if (_isBuying(p)) return _buying!.package.purchase;
     final ids = _purchaseIdsFor(p.productId, p.store);
     return ids.length == 1 ? ids.single : null;
   }
 
-  OfferingPackage? _packageOfPurchase(String purchase) {
-    final o = _offerings;
-    if (o == null) return null;
-    for (final p in o.placements.values) {
-      for (final k in p.packages) {
-        if (k.purchase == purchase) return k;
-      }
-    }
-    return null;
-  }
+  OfferingPackage? _packageOfPurchase(String purchase) =>
+      _allPackages.where((k) => k.purchase == purchase).firstOrNull;
 
   /// Reloads the products and the entitlements after a failure.
   @override
@@ -688,8 +801,19 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// Sets a status that ends an attempt, unless a paid purchase is still being worked on: that one
   /// stays the truth.
   void _setEnding(PurchaseStatus s) {
-    final waiting = _queue.items.where((q) => !q.refused).toList();
+    final waiting = _queue.unanswered;
     _setStatus(waiting.isEmpty ? s : _waitingStatus(waiting));
+  }
+
+  /// The store said no, or the user did, before any money moved.
+  void _fail(PurchaseFailed s) {
+    _emit(
+      s.cancelled ? PaywallEventType.purchaseCancelled : PaywallEventType.purchaseFailed,
+      from: _buying?.from,
+      package: _buying?.package,
+    );
+    _buying = null;
+    _setEnding(s);
   }
 
   /// Puts an outcome the user was told about away: a screen that showed "done" calls it, so the
@@ -711,26 +835,49 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     if (_disposed) return;
     switch (p.status) {
       case StorePurchaseStatus.pending:
-        if (!_queue.items.any((q) => !q.refused)) _setStatus(const PurchasePending());
+        if (_status is! PurchasePending) {
+          _emit(PaywallEventType.purchasePending, from: _buying?.from, package: _buying?.package);
+        }
+        if (_queue.unanswered.isEmpty) _setStatus(const PurchasePending());
       case StorePurchaseStatus.canceled:
         if (_status is PurchasePending || _status is PurchaseBuying || _status is PurchaseIdle) {
-          _setEnding(const PurchaseFailed(cancelled: true));
+          _fail(const PurchaseFailed(cancelled: true));
         }
       case StorePurchaseStatus.error:
-        _setEnding(PurchaseFailed(message: p.errorMessage));
+        _fail(PurchaseFailed(message: p.errorMessage));
       case StorePurchaseStatus.purchased:
       case StorePurchaseStatus.restored:
-        // The test store sends no proof (the backend takes the purchase for who is signed in);
-        // every other store's proof is never empty.
+        // A store's proof is never empty. A gateway of the app's own may send none for a test
+        // purchase, which the backend takes for who is signed in.
         if (p.proof.isEmpty && p.store != StoreKind.test) return;
         // Written before anything else is done with it: the process may die in the next call, and
         // the store will not say it again.
-        await _queue.add(
+        final purchase = _purchaseHint(p);
+        final package = purchase == null ? null : _packageOfPurchase(purchase);
+        final buying = _isBuying(p) ? _buying : null;
+        final bought =
+            p.status == StorePurchaseStatus.purchased &&
+            (buying != null || (_buying == null && _status is PurchasePending));
+        final q = await _queue.add(
           p,
           now: _clock(),
-          purchase: _purchaseHint(p),
-          viewId: _status is PurchaseBuying ? _buyingView : null,
+          purchase: purchase,
+          viewId: buying?.view,
+          held: package != null && !package.belongsToUser,
+          boughtAgain: package?.boughtAgain ?? false,
+          bought: bought,
+          subject: buying?.subject,
         );
+        if (q.honoured) {
+          // The store holds one the backend honoured before. Somebody who asked for it gets the
+          // backend's answer again, which may be about another account now; for the rest the store
+          // is told at once.
+          final asked = _restoring || buying != null;
+          await _queue.update(
+            q.copyWith(honoured: !asked, bought: q.bought && !asked, clearNextTry: true),
+          );
+        }
+        if (buying != null) _buying = null;
         if (_restoring) _restoreProofs.add(p.proof);
         if (_productOf(p.productId)?.intro != null && !_trialUsed) {
           _trialUsed = true;
@@ -745,11 +892,11 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// The paywall view the user is looking at now, set by `presentPaywall` while one is open and
   /// null otherwise.
   String? _paywallView;
-  String? _buyingView;
 
   /// Names the paywall view a purchase made now comes from: the UUID of the opening
   /// (`AppBackend.newViewId`). A purchase bought while it is set carries it to `me/purchases`, also
-  /// after a restart. `presentPaywall` sets and clears it.
+  /// after a restart. For an app that draws its own paywall; the ones of this package do it
+  /// themselves.
   set paywallView(String? viewId) => _paywallView = viewId;
 
   /// Buys the selected package.
@@ -761,21 +908,45 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
 
   /// Buys [packageId] of the placement shown. Does nothing while a purchase is open.
   Future<void> buyPackage(String packageId) async {
-    if (_status.isOpen || _buyBusy) return;
-    final product = packages.where((k) => k.id == packageId).firstOrNull?.product;
-    if (product == null) return;
+    final package = packages.where((k) => k.id == packageId).firstOrNull;
+    if (package != null) await _buy(package);
+  }
+
+  Future<void> _buy(PaywallPackage package, {OpenPaywall? from}) async {
+    final product = package.product;
+    if (_status.isOpen || _buyBusy || product == null) return;
     _buyBusy = true;
-    _buyingView = _paywallView;
+    _buying = (
+      package: package,
+      view: from?.viewId ?? _paywallView,
+      subject: from?.subject,
+      from: from,
+    );
     try {
-      final account = await _accountForBuying();
-      if (account == null) return;
-      _setStatus(PurchaseBuying(packageId));
+      // A pack belongs to the install, so nobody has to sign in for one, and the store is told of no
+      // account.
+      final held = _packageOfPurchase(package.purchase)?.belongsToUser == false;
+      String? account;
+      if (!held) {
+        final before = backend.session?.id;
+        account = await _accountForBuying();
+        if (account == null) return;
+        // They signed in on the way, and have this plan already: the store would charge them for a
+        // second subscription.
+        if (before != account && product.isSubscription && _view.value.isActive(package.plan)) {
+          _setStatus(PurchaseEntitled(plan: package.plan));
+          return;
+        }
+      }
+      from?._begin();
+      _setStatus(PurchaseBuying(package.id));
+      _emit(PaywallEventType.purchaseStarted, from: from, package: package);
       try {
         final accepted = await gateway.buy(product, accountId: account);
         // The store would not open its sheet: nothing the user did wrong, and nothing to say.
         if (!accepted && _status is PurchaseBuying) _setStatus(const PurchaseIdle());
       } on Exception catch (e) {
-        _setStatus(PurchaseFailed(message: '${e.runtimeType}'));
+        _fail(PurchaseFailed(message: '${e.runtimeType}'));
       }
     } finally {
       _buyBusy = false;
@@ -806,6 +977,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     final product = pkg?.product;
     if (pkg == null || product == null) return;
     _buyBusy = true;
+    _buying = (package: pkg, view: _paywallView, subject: null, from: null);
     try {
       final account = await _accountForBuying();
       if (account == null) return;
@@ -829,7 +1001,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
           _notify();
         }
       } on Exception catch (e) {
-        _setStatus(PurchaseFailed(message: '${e.runtimeType}'));
+        _fail(PurchaseFailed(message: '${e.runtimeType}'));
       }
     } finally {
       _buyBusy = false;
@@ -874,17 +1046,23 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   Future<void> _flushOnce({required bool force, DateTime? asOf}) async {
     if (_disposed) return;
     await backend.load();
-    var waiting = _queue.items.where((q) => !q.refused).toList();
-    if (waiting.isEmpty) return;
-    if (backend.session == null) {
+    await _tellStore(force: force, asOf: asOf);
+    var waiting = _queue.unanswered;
+    if (waiting.isEmpty) {
+      _scheduleRetry();
+      return;
+    }
+    final open = waiting.where(_canAsk).toList();
+    if (open.isEmpty) {
       // Paid, and nobody is signed in to give it to: it waits, and `flush` after the sign-in goes
       // on.
       _setStatus(_waitingStatus(waiting));
+      _scheduleRetry();
       return;
     }
     _outcome = null;
     final at = asOf ?? _clock();
-    for (final q in waiting) {
+    for (final q in open) {
       final cur = _queue.items.where((e) => e.proof == q.proof).firstOrNull;
       if (cur == null || cur.refused) continue;
       if (!force && cur.nextTry != null && cur.nextTry!.isAfter(at)) continue;
@@ -892,7 +1070,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
       await _verify(cur);
       if (_disposed) return;
     }
-    waiting = _queue.items.where((q) => !q.refused).toList();
+    waiting = _queue.unanswered;
     if (waiting.isNotEmpty) {
       _setStatus(_waitingStatus(waiting));
     } else {
@@ -904,6 +1082,58 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
       }
     }
     _scheduleRetry();
+  }
+
+  /// Whether [q] can be worked on now: what is a user's needs one signed in, unless only the store
+  /// has to be told.
+  bool _canAsk(QueuedPurchase q) => q.held || q.honoured || backend.session != null;
+
+  /// Tells the store about what the backend honoured and the store could not hear at the time. The
+  /// user has it already, so the status does not move.
+  Future<void> _tellStore({required bool force, DateTime? asOf}) async {
+    final at = asOf ?? _clock();
+    for (final q in _queue.items.where((q) => q.honoured).toList()) {
+      if (!force && q.nextTry != null && q.nextTry!.isAfter(at)) continue;
+      if (await _finish(q)) {
+        await _queue.remove(q.proof);
+      } else {
+        await _defer(q);
+      }
+      if (_disposed) return;
+    }
+  }
+
+  /// Whether the store took the word that [q] was honoured.
+  Future<bool> _finish(QueuedPurchase q) async {
+    try {
+      await gateway.finish(q.toStorePurchase()).timeout(requestTimeout);
+      return true;
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// Gives the purchase [c] to the backend by the route it belongs to. A phone that does not know the
+  /// package (the offering changed since) tries the other one when the backend says so.
+  Future<Map<String, Object?>> _give(String c, QueuedPurchase q, {required bool held}) async {
+    Future<Map<String, Object?>> send(bool held) =>
+        (held
+                ? backend.verifyPurchase(
+                    c,
+                    q.store.platform,
+                    q.proof,
+                    subject: q.subject,
+                    viewId: q.viewId,
+                  )
+                : backend.redeemPass(c, q.store.platform, q.proof, viewId: q.viewId))
+            .timeout(requestTimeout);
+    try {
+      return await send(held);
+    } on YourGlobalAppError catch (e) {
+      final other = held ? 'app_purchase_is_pass' : 'app_pass_unknown';
+      if (e.code != other || _packageOfPurchase(c) != null) rethrow;
+      return send(!held);
+    }
   }
 
   Future<void> _verify(QueuedPurchase q) async {
@@ -921,9 +1151,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     final refusals = <YourGlobalAppError>[];
     for (final c in candidates) {
       try {
-        body = await backend
-            .redeemPass(c, q.store.platform, q.proof, viewId: q.viewId)
-            .timeout(requestTimeout);
+        body = await _give(c, q, held: !(_packageOfPurchase(c)?.belongsToUser ?? !q.held));
         accepted = c;
         break;
       } on YourGlobalAppError catch (e) {
@@ -946,16 +1174,18 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
       await _answered(q, another ?? refusals.first);
       return;
     }
-    // 200. Only now is the store told it was honoured.
-    try {
-      await gateway.finish(q.toStorePurchase());
-    } on Exception {
-      await _defer(q);
-      return;
-    }
-    await _queue.remove(q.proof);
-    await _queue.setCurrent(q.toStorePurchase());
+    // 200. Only now is the store told it was honoured, and that a pass or a pack was used up. When
+    // the store cannot be told, the user still has what they paid for, and it is told later.
     final pkg = _packageOfPurchase(accepted);
+    final again = pkg?.boughtAgain ?? q.boughtAgain;
+    final given = q.copyWith(purchase: accepted, boughtAgain: again, honoured: true, attempts: 0);
+    if (await _finish(given)) {
+      await _queue.remove(q.proof);
+    } else {
+      await _defer(given);
+    }
+    // Only a subscription can be changed into another one.
+    if (!again && !q.held) await _queue.setCurrent(q.toStorePurchase());
     final change = _change;
     if (change != null &&
         (change.productId == q.productId || (pkg != null && pkg.id == change.packageId))) {
@@ -969,11 +1199,42 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     // entitlement.
     final provisional =
         body['temporary'] == true || body['provisional'] == true || body['access'] == 'temporary';
-    _outcome = body['held'] == false
+    // A pass the store still held from before, and that has run out since, gives nothing any more.
+    final until = again ? DateTime.tryParse('${body['until'] ?? ''}') : null;
+    final over = until != null && !until.isAfter(now());
+    _outcome = body['held'] == false || over
         ? const PurchaseIdle()
-        : PurchaseEntitled(plan: plan, provisional: provisional);
+        : PurchaseEntitled(plan: plan, provisional: provisional, purchase: accepted);
+    if (pkg != null && pkg.days > 0 && plan.isNotEmpty && _passes[plan] != accepted) {
+      _passes[plan] = accepted;
+      await _storage.write(_kPasses, jsonEncode(_passes));
+    }
     await refreshEntitlements();
+    if (q.bought && !over) {
+      final from = _openPaywalls[q.viewId];
+      from?._boughtPurchase = accepted;
+      _emit(
+        PaywallEventType.purchased,
+        from: from,
+        viewId: q.viewId,
+        package: pkg == null
+            ? PaywallPackage(id: '', purchase: accepted, plan: plan)
+            : _asSold(pkg, from),
+      );
+    }
   }
+
+  /// The package as the paywall it was bought on drew it, or as it is sold now.
+  PaywallPackage _asSold(OfferingPackage k, OpenPaywall? from) =>
+      from?.packages.where((p) => p.purchase == k.purchase).firstOrNull ??
+      PaywallPackage(
+        id: k.id,
+        purchase: k.purchase,
+        plan: k.plan,
+        days: k.subscription ? 0 : k.days,
+        uses: k.uses,
+        product: _productFor(k),
+      );
 
   /// Whether the backend said no to this proof (as opposed to: not now, not signed in, store not
   /// asked yet).
@@ -1020,6 +1281,15 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     );
     await _queue.update(kept);
     _outcome = _refusedStatus(kept);
+    if (q.bought) {
+      final package = q.purchase == null ? null : _packageOfPurchase(q.purchase!);
+      _emit(
+        PaywallEventType.purchaseRefused,
+        from: _openPaywalls[q.viewId],
+        viewId: q.viewId,
+        package: package == null ? null : _asSold(package, _openPaywalls[q.viewId]),
+      );
+    }
   }
 
   Future<void> _defer(QueuedPurchase q, {String code = ''}) async {
@@ -1053,7 +1323,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   DateTime? _nextTry() {
     DateTime? next;
     for (final q in _queue.items) {
-      if (q.refused || q.nextTry == null) continue;
+      if (q.refused || q.nextTry == null || !_canAsk(q)) continue;
       if (next == null || q.nextTry!.isBefore(next)) next = q.nextTry;
     }
     return next;
@@ -1063,7 +1333,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     try {
       while (!_disposed) {
         final next = _nextTry();
-        if (next == null || backend.session == null) break;
+        if (next == null) break;
         final wait = next.difference(_clock());
         if (wait > Duration.zero) {
           await Future.any<void>([_sleep(wait), _stop.future]);
@@ -1123,6 +1393,7 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
       _lastRestore = held.any((q) => q.anotherAccount)
           ? RestoreOutcome.anotherAccount
           : RestoreOutcome.found;
+      if (_lastRestore == RestoreOutcome.found) _emit(PaywallEventType.restored);
     } else {
       _lastRestore = RestoreOutcome.nothing;
     }
@@ -1206,14 +1477,15 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     _planAsked = false; // of this user nobody has asked anything yet
     await start();
     await backend.load();
-    try {
-      _offerings = await backend.offerings(country: _country, locale: _localeTag);
-    } on Exception {
-      // The offerings kept stay.
+    await _askOfferings();
+    // This user may be offered something the store was not asked about yet.
+    if (_allPackages.any((k) => _productIdOf(k).isNotEmpty && _productFor(k) == null)) {
+      await _askProducts();
     }
     _notify();
     await refreshEntitlements();
     await flush();
+    unawaited(_prefetch());
   }
 
   /// Sets what the app's own rules and audiences may read about the user. Never throws.
@@ -1241,22 +1513,180 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// built-in one is drawn, never a copy kept before: switching a paywall off has to work. The copy
   /// kept is for when there is no answer at all (the offerings are the last kept, or the paywall
   /// itself cannot be fetched). Never throws for a network failure.
-  Future<Map<String, Object?>?> paywallDocument(String placement) async {
+  ///
+  /// With [secondOffer] it is the document of the placement's second offer.
+  Future<Map<String, Object?>?> paywallDocument(
+    String placement, {
+    bool secondOffer = false,
+  }) async {
     await start();
-    final hash = _offerings?[placement]?.paywallHash ?? '';
+    final place = _offerings?[placement];
+    final hash = (secondOffer ? place?.onClose : place)?.paywallHash ?? '';
+    final kept = secondOffer ? '$placement.second' : placement;
     if (hash.isEmpty) {
       if (_offerings?.stale != true) return null;
-      return _lastGoodPaywall(placement, '');
+      return _lastGoodPaywall(kept, '');
     }
     try {
       final doc = await backend.paywall(hash);
-      await _storage.write('$_kPaywallHash$placement', hash);
+      await _storage.write('$_kPaywallHash$kept', hash);
       return doc;
     } on Exception {
       // Fall back to the last good one: the backend serves a copy it kept by its hash without a
       // call.
     }
-    return _lastGoodPaywall(placement, hash);
+    return _lastGoodPaywall(kept, hash);
+  }
+
+  /// Fetches the documents of every placement and then the pictures of their first screens, so that
+  /// the first paywall opens from the phone. Quietly: what fails is fetched when it is opened.
+  Future<void> _prefetch() async {
+    final offerings = _offerings;
+    if (_disposed || offerings == null || offerings.stale) return;
+    final documents = <Map<String, Object?>>[];
+    final hashes = <String>{};
+    for (final p in offerings.placements.values) {
+      for (final (place, kept) in [(p, p.name), (p.onClose, '${p.name}.second')]) {
+        final hash = place?.paywallHash ?? '';
+        if (hash.isEmpty) continue;
+        try {
+          if (hashes.add(hash)) documents.add(await backend.paywall(hash));
+          await _storage.write('$_kPaywallHash$kept', hash);
+        } on Exception {
+          // Fetched when it is opened.
+        }
+        if (_disposed) return;
+      }
+    }
+    try {
+      // A paywall that is not used any more does not stay on the phone for ever.
+      final before = _decode(await _storage.read(_kDocuments));
+      if (before is List) {
+        for (final old in before.whereType<String>()) {
+          if (!hashes.contains(old)) await _storage.write('yg.paywall.$old', null);
+        }
+      }
+      if (hashes.isNotEmpty || before != null) {
+        await _storage.write(_kDocuments, jsonEncode(hashes.toList()));
+      }
+    } on Exception {
+      // Tidied the next time.
+    }
+    if (prefetchPictures) documents.forEach(_prefetchPictures);
+  }
+
+  void _prefetchPictures(Map<String, Object?> json) {
+    try {
+      final dark = WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark;
+      for (final asset in PaywallDocument.parse(json).firstPictures(dark: dark).take(3)) {
+        NetworkImage('${backend.assetUrl(asset)}')
+            .resolve(ImageConfiguration.empty)
+            .addListener(ImageStreamListener((_, _) {}, onError: (_, _) {}));
+      }
+    } on Object {
+      // A plain Dart test draws no pictures.
+    }
+  }
+
+  // ---- Whether a paywall opens
+
+  /// Why the paywall of [placement] would not be drawn now, or null when it would be. [plan] is the
+  /// plan that makes it unneeded, as in `presentPaywallIfNeeded`. With [askedFor] false the app wants
+  /// to open it by itself, and then the placement's limit counts, and so does a paywall the user
+  /// closed less than a day ago.
+  PaywallNotShownReason? whyNotShown(String placement, {String? plan, bool askedFor = true}) {
+    if (plan != null) {
+      if (_view.value.isActive(plan)) return PaywallNotShownReason.alreadyHasPlan;
+      if (_status.isOpen) return PaywallNotShownReason.purchaseOpen;
+    }
+    final offerings = _offerings;
+    if (offerings == null) return PaywallNotShownReason.notLoaded;
+    final place = offerings[placement];
+    if (place == null || place.isEmpty || place.packages.isEmpty) {
+      return PaywallNotShownReason.nothingOffered;
+    }
+    return !askedFor && _shownEnough(place) ? PaywallNotShownReason.limitReached : null;
+  }
+
+  /// Whether the paywall of [placement] would be drawn now, without drawing it: for a lock, a badge
+  /// or a button that is only there when there is something behind it. [start] has to have run; a
+  /// listener of the session hears when the answer can be another.
+  bool wouldShow(String placement, {String? plan, bool askedFor = true}) =>
+      whyNotShown(placement, plan: plan, askedFor: askedFor) == null;
+
+  bool _shownEnough(Placement p) {
+    final at = _clock(), no = _lastNo;
+    if (no != null && at.difference(no).abs() < const Duration(days: 1)) return true;
+    final limit = p.limit;
+    if (limit == null) return false;
+    final since = at.subtract(Duration(days: limit.days));
+    return (_shows[p.name] ?? const []).where((t) => t.isAfter(since)).length >= limit.times;
+  }
+
+  void _saidNo() => _lastNo = _clock();
+
+  /// Notes that the app opened the paywall of [placement] by itself.
+  @internal
+  Future<void> noteShown(String placement) async {
+    final at = _clock().toUtc();
+    // A limit is at most a year long.
+    final since = at.subtract(const Duration(days: 366));
+    _shows[placement] = [...?_shows[placement]?.where((t) => t.isAfter(since)), at];
+    await _storage.write(
+      _kShows,
+      jsonEncode({
+        for (final e in _shows.entries) e.key: [for (final t in e.value) t.toIso8601String()],
+      }),
+    );
+  }
+
+  /// Whether the second offer of [placement] is still to be shown: there is one, it has something
+  /// this phone can sell, and this phone never showed that offering as a second offer.
+  @internal
+  bool hasSecondOffer(String placement) {
+    final second = _offerings?[placement]?.onClose;
+    final offering = second?.offering;
+    return offering != null &&
+        !_secondSeen.contains(offering) &&
+        _packagesOf(second).any((k) => k.product != null);
+  }
+
+  /// Notes that the second offer of [placement] was shown.
+  @internal
+  Future<void> noteSecondOffer(String placement) async {
+    final offering = _offerings?[placement]?.onClose?.offering;
+    if (offering == null || !_secondSeen.add(offering)) return;
+    await _storage.write(_kSecond, jsonEncode(_secondSeen.toList()));
+  }
+
+  // ---- What the app is told
+
+  void _emit(PaywallEventType type, {OpenPaywall? from, PaywallPackage? package, String? viewId}) {
+    final tell = onEvent;
+    if (tell == null) return;
+    final place = from?.placement;
+    final product = package?.product;
+    try {
+      tell(
+        PaywallEvent(
+          type: type,
+          store: gateway.kind,
+          placement: from?.placementName,
+          offering: place?.offering,
+          paywall: from != null && from._drawnFromDocument ? place?.paywall : null,
+          secondOffer: from?.secondOffer ?? false,
+          viewId: from?.viewId ?? viewId,
+          package: package == null || package.id.isEmpty ? null : package.id,
+          purchase: package?.purchase,
+          plan: package == null || package.plan.isEmpty ? null : package.plan,
+          price: product?.rawPrice,
+          currency: product?.currencyCode,
+          offer: product?.intro?.kind,
+        ),
+      );
+    } on Object catch (e) {
+      debugPrint('PurchaseSession: onEvent threw (${e.runtimeType})');
+    }
   }
 
   Future<Map<String, Object?>?> _lastGoodPaywall(String placement, String not) async {
@@ -1348,16 +1778,82 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     return price == null || price.isEmpty ? null : price;
   }
 
-  /// The store product id the plan is sold as here.
+  /// The store product id the plan is sold as here: a subscription before a pass.
   String? productIdOfPlan(String plan) {
-    final o = _offerings;
-    if (o == null) return null;
-    for (final p in o.placements.values) {
-      for (final k in p.packages) {
-        if (k.plan == plan && _productIdOf(k).isNotEmpty) return _productIdOf(k);
-      }
+    final sold = _allPackages.where((k) => k.plan == plan && _productIdOf(k).isNotEmpty);
+    final first = sold.where((k) => k.subscription).firstOrNull ?? sold.firstOrNull;
+    return first == null ? null : _productIdOf(first);
+  }
+
+  // ---- A pass
+
+  @override
+  DateTime? planEnds(String plan) {
+    final e = _view.value[plan];
+    return e != null && _view.value.isActive(plan) ? e.untilTime : null;
+  }
+
+  /// When the pass that gives [plan] ends, once that is near: a tenth of its days before, and at most
+  /// two weeks (three days for a month's, two weeks for a year's). Null before then, for a pass
+  /// shorter than two weeks, and for a plan that is not a pass: a subscription renews or was
+  /// cancelled, a trial has its own words.
+  DateTime? passEnding(String plan) {
+    final e = _view.value[plan];
+    if (e == null || !_view.value.isActive(plan) || e.renews || e.state != 'active' || e.isTrial) {
+      return null;
     }
-    return null;
+    if (!const {'google', 'apple', 'test', 'web'}.contains(e.store)) return null;
+    final until = e.untilTime;
+    if (until == null) return null;
+    final days = passAgain(plan)?.days ?? 30;
+    final lead = days < 14 ? 0 : min(days ~/ 10, 14);
+    final left = until.difference(now());
+    return left > Duration.zero && left <= Duration(days: lead) ? until : null;
+  }
+
+  /// The pass of [plan] that is sold here: the one this phone bought last, else the first that is
+  /// offered. Null when none is.
+  PaywallPackage? passAgain(String plan) {
+    final sold = _allPackages.where(
+      (k) => k.plan == plan && k.days > 0 && !k.subscription && _productFor(k) != null,
+    );
+    final again = sold.where((k) => k.purchase == _passes[plan]).firstOrNull ?? sold.firstOrNull;
+    return again == null ? null : _asSold(again, null);
+  }
+
+  /// Buys the pass of [passAgain]. Its days count from the end of the one that runs.
+  Future<void> buyPassAgain(String plan) async {
+    final package = passAgain(plan);
+    if (package != null) await _buy(package);
+  }
+
+  // ---- Codes and coins
+
+  /// Whether the store of this phone has a place to redeem a code.
+  bool get canRedeemCode => gateway is RedeemsCodes && gateway.kind != StoreKind.test;
+
+  /// Opens the store's own place to redeem a code: Apple's sheet on an iPhone, the store's page on
+  /// Android and on a Mac. What the code gives arrives like any purchase. False when nothing opened.
+  Future<bool> redeemCode() async {
+    final store = gateway;
+    if (store is! RedeemsCodes) return false;
+    _redeeming = gateway.kind != StoreKind.appStore;
+    try {
+      return await (store as RedeemsCodes).redeemCode();
+    } on Exception {
+      return false;
+    }
+  }
+
+  /// The user's coins and credits, as the backend keeps them. Empty for an app that has none, and
+  /// when the backend cannot be reached.
+  Future<List<({String key, String name, int balance})>> balances() async {
+    if (backend.session == null) return const [];
+    try {
+      return await backend.currencyList();
+    } on Exception {
+      return const [];
+    }
   }
 
   /// The address that puts the plan right or cancels it where the store's own page cannot be
@@ -1405,7 +1901,15 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
     var any = false;
     for (final p in purchases) {
       if (p.proof.isEmpty) continue;
-      await _queue.add(p, now: _clock(), purchase: _purchaseHint(p));
+      final purchase = _purchaseHint(p);
+      final package = purchase == null ? null : _packageOfPurchase(purchase);
+      await _queue.add(
+        p,
+        now: _clock(),
+        purchase: purchase,
+        held: package != null && !package.belongsToUser,
+        boughtAgain: package?.boughtAgain ?? p.boughtAgain,
+      );
       any = true;
     }
     if (any) unawaited(flush(force: true));
@@ -1456,11 +1960,10 @@ class PurchaseSession extends ChangeNotifier implements PaywallHost {
   /// Opens a checkout for the selected package on the store's own site. Reachable only where
   /// [webCheckoutAllowed].
   @override
-  Future<void> webCheckout() async {
-    if (!storefrontAllowsWebCheckout) return;
-    final id = selectedId;
-    final pkg = packages.where((k) => k.id == id).firstOrNull;
-    if (pkg == null) return;
+  Future<void> webCheckout() => _webCheckout(packages.where((k) => k.id == selectedId).firstOrNull);
+
+  Future<void> _webCheckout(PaywallPackage? pkg) async {
+    if (!storefrontAllowsWebCheckout || pkg == null) return;
     try {
       final out = await backend.call(
         'POST',

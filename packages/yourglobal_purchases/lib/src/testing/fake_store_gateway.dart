@@ -29,7 +29,7 @@ class FakeManageCall {
   final Uri? fallback;
 }
 
-class FakeStoreGateway implements StoreGateway {
+class FakeStoreGateway implements StoreGateway, NamesOffers, RedeemsCodes {
   FakeStoreGateway({
     this.kind = StoreKind.test,
     this.available = true,
@@ -53,6 +53,14 @@ class FakeStoreGateway implements StoreGateway {
   /// What [queryProducts] may answer, by id. A product not here is one the store does not sell on
   /// this phone.
   final Map<String, StoreProduct> products = {};
+
+  /// What [withOffer] may answer: the product as it is with an offer, by `product/offer`. An offer
+  /// not here is one the store does not give this user.
+  final Map<String, StoreProduct> offers = {};
+
+  /// What [redeemCode] answers, and how often it was asked.
+  bool redeemResult = true;
+  int redeemCalls = 0;
 
   /// When set, [queryProducts] throws it.
   Object? queryError;
@@ -176,6 +184,16 @@ class FakeStoreGateway implements StoreGateway {
       for (final id in productIds)
         if (products[id] != null) products[id]!,
     ];
+  }
+
+  @override
+  Future<StoreProduct?> withOffer(String productId, String offerId) async =>
+      offers['$productId/$offerId'];
+
+  @override
+  Future<bool> redeemCode() async {
+    redeemCalls++;
+    return redeemResult;
   }
 
   @override

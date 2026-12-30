@@ -1,6 +1,6 @@
 // A gateway for an app that is built once and used by testers and by the public: the real store for
 // everybody, and the test store for a user the app's manifest names as a tester (`AppBackend.me`
-// answers `tester: true` for them). The test store takes no money and sends no proof, so a tester
+// answers `tester: true` for them). The test store takes no money and no store's proof, so a tester
 // can buy where no store exists (Linux, the web) and before either store has approved anything.
 
 import 'dart:async';
@@ -11,7 +11,8 @@ import '../model.dart';
 import 'test_store_gateway.dart';
 
 /// What the test store shows for [productId]: free, and plainly a test. It is a year or a week when
-/// the id says so (`plus_year`), and else a month.
+/// the id says so (`plus_year`), and else a month. The session leaves the period off what the
+/// offering sells once (a pass, a pack).
 StoreProduct defaultTestProduct(String productId) => StoreProduct(
   id: productId,
   title: productId,
@@ -25,7 +26,7 @@ StoreProduct defaultTestProduct(String productId) => StoreProduct(
   },
 );
 
-class TesterAwareGateway implements StoreGateway, NamesOffers {
+class TesterAwareGateway implements StoreGateway, NamesOffers, RedeemsCodes {
   /// [real] is the store this phone has; [isTester] is read at each call, so a user who signs in as
   /// a tester is one from then on. The test store has no price list, so [testProduct] says what
   /// each product looks like.
@@ -45,10 +46,18 @@ class TesterAwareGateway implements StoreGateway, NamesOffers {
   StreamSubscription<StorePurchase>? _fromReal;
   StreamSubscription<StorePurchase>? _fromTest;
 
+  /// The test store has no offers.
   @override
-  set offerIds(Map<String, String> ids) {
-    if (real case final NamesOffers named) named.offerIds = ids;
-  }
+  Future<StoreProduct?> withOffer(String productId, String offerId) async => switch (_active) {
+    final NamesOffers store => await store.withOffer(productId, offerId),
+    _ => null,
+  };
+
+  @override
+  Future<bool> redeemCode() async => switch (_active) {
+    final RedeemsCodes store => await store.redeemCode(),
+    _ => false,
+  };
 
   @override
   StoreKind get kind => _active.kind;

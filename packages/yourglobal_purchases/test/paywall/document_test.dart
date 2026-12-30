@@ -99,18 +99,18 @@ void main() {
   });
 
   test('the schema this build draws', () {
-    expect(supportedSchema, 1);
+    expect(supportedSchema, 2);
     final step = {'id': 'a', 'body': <Object?>[]};
     expect(
       PaywallDocument.parse({
-        'schema': 1,
+        'schema': 2,
         'steps': [step],
       }).drawable,
       isTrue,
     );
     expect(
       PaywallDocument.parse({
-        'schema': 2,
+        'schema': 3,
         'steps': [step],
       }).drawable,
       isFalse,

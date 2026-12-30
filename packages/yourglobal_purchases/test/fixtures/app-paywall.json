@@ -487,6 +487,21 @@
      "max": 96
     }
    ]
+  },
+  {
+   "type": "app_part",
+   "props": [
+    {
+     "name": "name",
+     "type": "name",
+     "required": true
+    },
+    {
+     "name": "words",
+     "type": "words"
+    }
+   ],
+   "since": 2
   }
  ],
  "icons": [
@@ -528,8 +543,18 @@
   "offer_period",
   "offer_ends",
   "saving",
+  "saving_amount",
+  "first_charge",
+  "cancel_by",
+  "pass_ends",
   "plan",
   "app"
  ],
- "version": 1
+ "variables_since": {
+  "cancel_by": 2,
+  "first_charge": 2,
+  "pass_ends": 2,
+  "saving_amount": 2
+ },
+ "version": 2
 }

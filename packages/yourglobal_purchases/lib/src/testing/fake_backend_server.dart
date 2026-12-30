@@ -95,6 +95,10 @@ class FakeBackendServer {
     String plan = '',
     bool subscription = true,
     int days = 0,
+    int uses = 0,
+    bool consumable = false,
+    String googleOffer = '',
+    String appleOffer = '',
   }) => {
     'id': id,
     'purchase': purchase,
@@ -103,6 +107,26 @@ class FakeBackendServer {
     if (plan.isNotEmpty) 'plan': plan,
     if (subscription) 'subscription': true,
     if (days > 0) 'days': days,
+    if (uses > 0) 'uses': uses,
+    if (consumable) 'consumable': true,
+    if (googleOffer.isNotEmpty) 'google_offer': googleOffer,
+    if (appleOffer.isNotEmpty) 'apple_offer': appleOffer,
+  };
+
+  /// What a user is shown who closes the paywall of a placement: [setPlacement]'s `onClose`.
+  static Map<String, Object?> secondOffer({
+    required String offering,
+    String paywall = '',
+    required List<Map<String, Object?>> packages,
+    String selected = '',
+    Map<String, Object?> values = const {},
+  }) => {
+    'offering': offering,
+    if (paywall.isNotEmpty) 'paywall': 'second',
+    if (paywall.isNotEmpty) 'paywall_hash': paywall,
+    'packages': packages,
+    if (selected.isNotEmpty) 'selected': selected,
+    'values': values,
   };
 
   void setPlacement(
@@ -112,6 +136,8 @@ class FakeBackendServer {
     List<Map<String, Object?>> packages = const [],
     String selected = '',
     Map<String, Object?> values = const {},
+    Map<String, Object?>? onClose,
+    ({int times, int days})? limit,
   }) {
     placements[name] = {
       'offering': offering,
@@ -121,6 +147,8 @@ class FakeBackendServer {
       'packages': packages,
       if (selected.isNotEmpty) 'selected': selected,
       'values': values,
+      'on_close': ?onClose,
+      if (limit != null) 'limit': {'times': limit.times, 'days': limit.days},
     };
   }
 
@@ -164,6 +192,13 @@ class FakeBackendServer {
   List<Map<String, Object?>> get purchaseBodies => [
     for (final c in to('POST', 'me/purchases')) c.body,
   ];
+
+  /// The bodies `POST purchases` was sent: a pack, or what is bought once and kept. It asks for no
+  /// sign-in.
+  List<Map<String, Object?>> get packBodies => [for (final c in to('POST', 'purchases')) c.body];
+
+  /// The user's coins and credits, as `GET me/currencies` writes them.
+  List<Map<String, Object?>> currencies = [];
 
   /// What a granted purchase's 200 carries besides `purchase`, `held`, `plan` and `until`:
   /// `{'temporary': true}` for access given while the store could not be asked.
@@ -332,6 +367,13 @@ class FakeBackendServer {
         if (h != null) await h.future;
         if (purchaseScript.isNotEmpty) return purchaseScript.removeAt(0)(body);
         return _grant(body);
+      case 'POST purchases':
+        final sold = _package(body['purchase'] as String? ?? '');
+        if (sold == null) return failure(404, 'app_purchase_unknown');
+        if (sold['subscription'] == true || sold['days'] != null) {
+          return failure(409, 'app_purchase_is_pass');
+        }
+        return ok({'purchase': body['purchase'], 'held': true});
       case 'POST checkouts':
         return checkoutStatus == 201
             ? ok({
@@ -387,7 +429,7 @@ class FakeBackendServer {
       case 'GET me':
         return ok({'id': userId, 'email': 'ada@example.com', if (tester) 'tester': true});
       case 'GET me/currencies':
-        return ok({'currencies': []});
+        return ok({'currencies': currencies});
     }
     if (req.method == 'GET' && path.startsWith('paywalls/')) {
       final doc = paywalls[path.substring('paywalls/'.length)];
@@ -396,14 +438,26 @@ class FakeBackendServer {
     return failure(404, 'not_found', path);
   }
 
-  http.Response _grant(Map<String, Object?> body) {
-    final purchase = body['purchase'] as String? ?? '';
-    var plan = '';
+  /// The package that sells [purchase], in a placement or in its second offer.
+  Map<String, Object?>? _package(String purchase) {
     for (final p in placements.values) {
-      for (final pkg in (p['packages'] as List).cast<Map<String, Object?>>()) {
-        if (pkg['purchase'] == purchase) plan = pkg['plan'] as String? ?? '';
+      for (final place in [p, ?(p['on_close'] as Map<String, Object?>?)]) {
+        for (final pkg in (place['packages'] as List).cast<Map<String, Object?>>()) {
+          if (pkg['purchase'] == purchase) return pkg;
+        }
       }
     }
+    return null;
+  }
+
+  http.Response _grant(Map<String, Object?> body) {
+    final purchase = body['purchase'] as String? ?? '';
+    final sold = _package(purchase);
+    // As the server does: only what gives a plan is redeemed for a user.
+    if (sold != null && sold['subscription'] != true && sold['days'] == null) {
+      return failure(404, 'app_pass_unknown');
+    }
+    final plan = sold?['plan'] as String? ?? '';
     final until = now().toUtc().add(grantFor);
     if (plan.isNotEmpty) {
       setPlan(

@@ -1,7 +1,8 @@
 // The test store: a tester named in the app's manifest buys with no store and no money. The server
-// accepts it because of who is signed in (platform `test`, no proof), so the proof here is always
-// empty and nothing a store would check is made up. The test store has no price list, so the caller
-// says what each product looks like.
+// accepts it because of who is signed in (platform `test`), so nothing a store would check is made
+// up: where a store's proof goes stands a name of our own for the purchase, which lets the server
+// tell a purchase that is sent again from a second one. The test store has no price list, so the
+// caller says what each product looks like.
 
 import 'dart:async';
 
@@ -47,12 +48,14 @@ class TestStoreGateway implements StoreGateway {
 
   @override
   Future<bool> buy(StoreProduct product, {String? accountId, StorePurchase? replacing}) async {
+    // Its own name in every run of the app: a second pass of today is not the first one again.
+    final name = 'test-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${++_count}';
     final purchase = StorePurchase(
       productId: product.id,
-      proof: '',
+      proof: name,
       status: StorePurchaseStatus.purchased,
       store: StoreKind.test,
-      orderId: 'test-order-${++_count}',
+      orderId: name,
       accountId: accountId,
     );
     _held.add(purchase);
@@ -75,7 +78,7 @@ class TestStoreGateway implements StoreGateway {
       _out.add(
         StorePurchase(
           productId: held.productId,
-          proof: '',
+          proof: held.proof,
           status: StorePurchaseStatus.restored,
           store: StoreKind.test,
           orderId: held.orderId,

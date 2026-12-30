@@ -12,8 +12,12 @@
 //    offer, all sharing the product id, and the plugin's own `price` is the FIRST pricing phase:
 //    during a free trial it is "Free". So every price here is read off the base plan's recurring
 //    phase of the raw `ProductDetailsWrapper`, never off `details.price`.
-//  * Play lists only the offers this user may take. An offer in the list is therefore an offer to
-//    show.
+//  * Play decides by itself who may have an offer "for new customers" or "for customers who
+//    upgrade", and leaves the others out. An offer whose rule is "decided by the developer" it lists
+//    for EVERYBODY. So such an offer is shown to all, unless it carries the tag [byNameTag] in the
+//    Play Console: then only a package that names it has it.
+//  * A product that is bought again (a day pass, a pack) has to be used up before Play sells it a
+//    second time. Using it up acknowledges it too.
 //
 // This class is never constructed off Android with a real port: the platform picks it
 // (platform_gateway.dart) before the plugin is reached, and constructing it touches no plugin.
@@ -39,6 +43,11 @@ import 'support.dart';
 /// switch would charge a prorated price the user never saw on the paywall.
 const ReplacementMode kPlanChangeReplacementMode = ReplacementMode.deferred;
 
+/// The tag of an offer in the Play Console that is never taken by itself: only a package whose
+/// `google_offer` names the offer shows it. For a price that is not for everybody, such as one for
+/// people who left.
+const String byNameTag = 'yg-by-name';
+
 /// Every call of the plugin that [PlayGateway] makes. A test gives it a fake; the real one reaches
 /// `InAppPurchase.instance`, and only when a method is called.
 abstract class PlayStorePort {
@@ -47,6 +56,9 @@ abstract class PlayStorePort {
   Future<ProductDetailsResponse> queryProductDetails(Set<String> ids);
   Future<bool> buy(GooglePlayPurchaseParam param);
   Future<void> completePurchase(PurchaseDetails details);
+
+  /// Uses the purchase up, so that the product can be bought again.
+  Future<BillingResponse> consumePurchase(PurchaseDetails details);
   Future<void> restorePurchases();
 
   /// Google's in-app message (the "fix your payment" prompt). Account-wide, not per product.
@@ -77,6 +89,14 @@ class PluginPlayStorePort implements PlayStorePort {
   Future<void> completePurchase(PurchaseDetails details) => _iap.completePurchase(details);
 
   @override
+  Future<BillingResponse> consumePurchase(PurchaseDetails details) async {
+    final result = await _iap
+        .getPlatformAddition<InAppPurchaseAndroidPlatformAddition>()
+        .consumePurchase(details);
+    return result.responseCode;
+  }
+
+  @override
   Future<void> restorePurchases() => _iap.restorePurchases();
 
   @override
@@ -88,10 +108,7 @@ class PluginPlayStorePort implements PlayStorePort {
   }
 }
 
-class PlayGateway implements StoreGateway, NamesOffers {
-  @override
-  Map<String, String> offerIds = const {};
-
+class PlayGateway implements StoreGateway, NamesOffers, RedeemsCodes {
   PlayGateway({PlayStorePort? port, Future<bool> Function(Uri url)? launch, String? packageName})
     : _port = port ?? const PluginPlayStorePort(),
       _launch = launch ?? _launchExternally,
@@ -111,6 +128,9 @@ class PlayGateway implements StoreGateway, NamesOffers {
   /// Purchases the store still waits to hear about, by token. `finish` completes only these, and
   /// only when told.
   final Map<String, PurchaseDetails> _toFinish = <String, PurchaseDetails>{};
+
+  /// The tokens Play was told about since this started: nothing is told twice.
+  final Set<String> _finished = <String>{};
 
   StreamSubscription<List<PurchaseDetails>>? _subscription;
   StreamController<StorePurchase>? _out;
@@ -136,6 +156,7 @@ class PlayGateway implements StoreGateway, NamesOffers {
           final proof = details.verificationData.serverVerificationData;
           if (details.pendingCompletePurchase && proof.isNotEmpty) _toFinish[proof] = details;
           controller.add(_toStorePurchase(details));
+          if (details.error?.message == '${BillingResponse.itemAlreadyOwned}') _askWhatIsHeld();
         }
       },
       onError: controller.addError,
@@ -172,12 +193,27 @@ class PlayGateway implements StoreGateway, NamesOffers {
     return out;
   }
 
+  @override
+  Future<StoreProduct?> withOffer(String productId, String offerId) async {
+    final choice = _choices[productId];
+    if (choice == null || offerId.isEmpty) return null;
+    final wrapper = choice.details.productDetails;
+    if (wrapper.productType != ProductType.subs) return null;
+    return _subscriptionProduct(productId, wrapper, _split(productId).plan, named: offerId);
+  }
+
+  /// Play sells no second one of a product it thinks this account still holds: one bought and not
+  /// used up. Asked for it, Play hands it over, the backend knows it already, and [finish] uses it
+  /// up; the next try then works.
+  void _askWhatIsHeld() => _port.restorePurchases().ignore();
+
   StoreProduct? _oneOff(String id, ProductDetailsWrapper wrapper) {
     final offer = wrapper.oneTimePurchaseOfferDetails;
     if (offer == null) return null;
     return StoreProduct(
       id: id,
-      title: wrapper.title,
+      // The title ends with the app's name in brackets; the name is what the seller typed.
+      title: wrapper.name.isNotEmpty ? wrapper.name : wrapper.title,
       description: wrapper.description,
       price: offer.formattedPrice,
       rawPrice: offer.priceAmountMicros / 1000000.0,
@@ -185,7 +221,14 @@ class PlayGateway implements StoreGateway, NamesOffers {
     );
   }
 
-  StoreProduct? _subscriptionProduct(String id, ProductDetailsWrapper wrapper, String? plan) {
+  /// The product with the offer [named], or null when Play does not list that one to this user. With
+  /// none named, with the first offer that is for everybody.
+  StoreProduct? _subscriptionProduct(
+    String id,
+    ProductDetailsWrapper wrapper,
+    String? plan, {
+    String? named,
+  }) {
     final offers = wrapper.subscriptionOfferDetails ?? const <SubscriptionOfferDetailsWrapper>[];
     if (offers.isEmpty) return null;
     final basePlanId = plan ?? offers.first.basePlanId;
@@ -198,26 +241,20 @@ class PlayGateway implements StoreGateway, NamesOffers {
     final recurring = _recurringPhase(base.pricingPhases);
     if (recurring == null) return null;
 
-    // The offer the catalog names, when Play lists it to this user.
-    final named = offerIds[id] == null
-        ? null
-        : mine.where((o) => o.offerId == offerIds[id]).firstOrNull;
-    // Play lists only offers this user may take, so the first one that starts below the plain price
-    // is theirs to see.
+    // The first offer that starts below the plain price is theirs to see. One tagged
+    // [byNameTag] is not: Play lists it for everybody, and the seller did not mean it for everybody.
     IntroOffer? intro;
     String token = base.offerIdToken;
-    if (named != null) {
-      intro = _introOf(named.pricingPhases, recurring);
-      token = named.offerIdToken;
-    }
-    for (final offer in named != null ? const <SubscriptionOfferDetailsWrapper>[] : mine) {
+    for (final offer in mine) {
       if (offer.offerId == null) continue;
+      if (named == null ? offer.offerTags.contains(byNameTag) : offer.offerId != named) continue;
       final found = _introOf(offer.pricingPhases, recurring);
       if (found == null) continue;
       intro = found;
       token = offer.offerIdToken;
       break;
     }
+    if (named != null && intro == null) return null;
 
     return StoreProduct(
       id: id,
@@ -274,12 +311,12 @@ class PlayGateway implements StoreGateway, NamesOffers {
         return false; // no old token, no plan change: a second subscription would double-charge
       }
       change = ChangeSubscriptionParam(
-        oldPurchaseDetails: _oldPurchase(replacing),
+        oldPurchaseDetails: _fromProof(replacing, subscription: true, acknowledged: true),
         replacementMode: kPlanChangeReplacementMode,
       );
     }
     try {
-      return await _port.buy(
+      final accepted = await _port.buy(
         GooglePlayPurchaseParam(
           productDetails: choice.details,
           // Not a field named obfuscatedAccountId: this is what reaches
@@ -290,14 +327,21 @@ class PlayGateway implements StoreGateway, NamesOffers {
           changeSubscriptionParam: change,
         ),
       );
+      if (!accepted && !product.isSubscription) _askWhatIsHeld();
+      return accepted;
     } on PlatformException {
       return false;
     }
   }
 
-  /// The plugin reads only the product id and the token of the old purchase; an acknowledged one is
-  /// not kept here, so it is built from what the caller holds.
-  GooglePlayPurchaseDetails _oldPurchase(StorePurchase old) {
+  /// The plugin's own object for a purchase that is not kept here (acknowledged already, or from
+  /// before a restart), built from what the caller holds. The plugin reads only its product id, its
+  /// token and whether it was acknowledged.
+  GooglePlayPurchaseDetails _fromProof(
+    StorePurchase old, {
+    required bool subscription,
+    required bool acknowledged,
+  }) {
     final productId = _split(old.productId).product;
     return GooglePlayPurchaseDetails(
       purchaseID: old.orderId,
@@ -315,23 +359,52 @@ class PlayGateway implements StoreGateway, NamesOffers {
         purchaseToken: old.proof,
         signature: '',
         products: <String>[productId],
-        isAutoRenewing: true,
+        isAutoRenewing: subscription,
         originalJson: '',
-        isAcknowledged: true,
+        isAcknowledged: acknowledged,
         purchaseState: PurchaseStateWrapper.purchased,
       ),
       status: PurchaseStatus.purchased,
     );
   }
 
-  /// Acknowledges the purchase. Only ever after the backend said it honoured it: acknowledging what
-  /// was not honoured keeps the user's money and gives them nothing, and left alone Play refunds it
-  /// after three days.
+  /// Acknowledges the purchase, and uses it up when the product is bought again. Only ever after the
+  /// backend said it honoured it: acknowledging what was not honoured keeps the user's money and
+  /// gives them nothing, and left alone Play refunds it after three days.
+  ///
+  /// A purchase that waited for the backend over a restart is not in [_toFinish]: it is built from
+  /// its token, or the money would go back for something the user has.
   @override
   Future<void> finish(StorePurchase purchase) async {
-    final details = _toFinish.remove(purchase.proof);
-    if (details == null) return;
-    await _port.completePurchase(details);
+    if (_finished.contains(purchase.proof)) return;
+    final kept = _toFinish[purchase.proof];
+    if (purchase.boughtAgain && purchase.proof.isNotEmpty) {
+      final said = await _port.consumePurchase(
+        kept ?? _fromProof(purchase, subscription: false, acknowledged: false),
+      );
+      // Not owned: it was used up already, by the try before this one.
+      if (said != BillingResponse.ok && said != BillingResponse.itemNotOwned) {
+        throw StoreQueryException('the purchase could not be used up (${said.name})');
+      }
+    } else {
+      if (kept == null && !purchase.needsFinish) return;
+      await _port.completePurchase(
+        kept ?? _fromProof(purchase, subscription: false, acknowledged: false),
+      );
+    }
+    _toFinish.remove(purchase.proof);
+    _finished.add(purchase.proof);
+  }
+
+  /// Google has one page for every code. What the code gives is an ordinary purchase, which Play
+  /// hands over when the user comes back.
+  @override
+  Future<bool> redeemCode() async {
+    try {
+      return await _launch(Uri.https('play.google.com', '/redeem'));
+    } on Object {
+      return false;
+    }
   }
 
   @override

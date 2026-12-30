@@ -13,4 +13,5 @@ export 'paywall.dart';
 export 'model.dart';
 export 'session.dart';
 export 'src/gateway.dart';
-export 'src/present.dart';
+export 'src/paywall/paywall_slot.dart' show PaywallSlot;
+export 'src/present.dart' show presentPaywall, presentPaywallIfNeeded;

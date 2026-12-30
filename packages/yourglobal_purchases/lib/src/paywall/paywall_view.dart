@@ -36,6 +36,8 @@ class PaywallView extends StatefulWidget {
     this.assetImage,
     this.assetUrl,
     this.onPlayVideo,
+    this.videoPlayer,
+    this.appParts = const {},
     this.isOffline,
     this.onClose,
     this.loadTimeout = paywallLoadTimeout,
@@ -60,8 +62,17 @@ class PaywallView extends StatefulWidget {
   /// The full https address of an asset, for a film that the app does not play itself.
   final Uri? Function(String asset)? assetUrl;
 
-  /// Plays a film. The package carries no video plugin; the app does, and gets the address here.
+  /// Plays a film over the paywall. The package carries no video plugin; the app does, and gets the
+  /// address here.
   final void Function(Uri url)? onPlayVideo;
+
+  /// Plays a film inside the paywall, in the place of its picture, after a tap on it. Used before
+  /// [onPlayVideo].
+  final Widget Function(BuildContext context, Uri url)? videoPlayer;
+
+  /// Widgets of the app that the paywall holds, by the name its document gives them: the user's own
+  /// result beside the price. One the app does not hand in draws the document's words for it.
+  final Map<String, WidgetBuilder> appParts;
 
   /// Whether the phone is offline. The host cannot say, so the app does; with none, a host fact
   /// `offline: true` counts.
@@ -237,6 +248,9 @@ class _PaywallViewState extends State<PaywallView> {
                 appName: host.appName,
                 planName: host.planName,
                 values: host.values,
+                now: host.now(),
+                store: host.storeKind,
+                planEnds: host.planEnds,
               ),
               prices: prices,
               offline: widget.isOffline?.call() ?? host.facts['offline'] == true,
@@ -253,6 +267,8 @@ class _PaywallViewState extends State<PaywallView> {
               assetImage: widget.assetImage,
               assetUrl: widget.assetUrl,
               onPlayVideo: widget.onPlayVideo,
+              videoPlayer: widget.videoPlayer,
+              appParts: widget.appParts,
               onPick: widget.onPick,
               highlight: widget.highlight,
             );

@@ -116,14 +116,20 @@ void main() {
   ) async {
     final r = await _rig(t, plan: _grace);
     await _show(t, AccountCenter(session: r.session));
-    expect(find.text('Your payment did not go through. Update it to keep Plus.'), findsOneWidget);
+    expect(
+      find.text('Your payment did not go through. Update your payment method to keep Plus.'),
+      findsOneWidget,
+    );
     await _tap(t, 'Update payment');
     final call = r.store.manageCalls.single;
     expect(call.productId, 'plus:monthly');
     expect(call.fallback, Uri.parse('https://play.google.com/store/account/fix?sku=plus'));
     // The same banner an app can put on its own screens.
     await _show(t, PlanBanner(r.session));
-    expect(find.text('Your payment did not go through. Update it to keep Plus.'), findsOneWidget);
+    expect(
+      find.text('Your payment did not go through. Update your payment method to keep Plus.'),
+      findsOneWidget,
+    );
     expect(find.text('Update payment'), findsOneWidget);
   });
 
@@ -380,7 +386,7 @@ void main() {
         ),
       );
       await _tap(t, 'Delete');
-      expect(find.textContaining('keeps charging you until you cancel it there'), findsOneWidget);
+      expect(find.textContaining('keeps charging you until you cancel them there'), findsOneWidget);
       await _tap(t, 'Open the cancel page');
       expect(r.store.manageCalls.single.productId, 'plus:monthly');
       await _tap(t, 'Back');
@@ -439,7 +445,7 @@ void main() {
       );
       await _tap(t, 'Delete again');
       expect(find.text('Gone for good.'), findsOneWidget);
-      expect(find.textContaining('keeps charging you until you cancel it there'), findsOneWidget);
+      expect(find.textContaining('keeps charging you until you cancel them there'), findsOneWidget);
       expect(find.text('Open the cancel page'), findsOneWidget);
     },
   );
@@ -452,7 +458,7 @@ void main() {
         plan: (s) => s.setPlan('plus', until: _feb3, store: 'google'),
       );
       await _show(t, StoreKeepsChargingNotice(session: r.session));
-      expect(find.textContaining('keeps charging you until you cancel it there'), findsOneWidget);
+      expect(find.textContaining('keeps charging you until you cancel them there'), findsOneWidget);
       await _tap(t, 'Open the cancel page');
       expect(r.store.manageCalls.single.productId, 'plus:monthly');
       await _show(t, StoreKeepsChargingNotice(session: r.session, charging: false));
@@ -543,11 +549,11 @@ void main() {
       expect(find.textContaining('per maand'), findsOneWidget);
       expect(
         find.textContaining(
-          'Ga je niet akkoord in de store, dan eindigt Plus bij de volgende verlenging.',
+          'Ga je niet akkoord in de winkel, dan eindigt Plus bij de volgende verlenging.',
         ),
         findsOneWidget,
       );
-      expect(find.text('Ga akkoord in de store'), findsOneWidget);
+      expect(find.text('Ga akkoord in de winkel'), findsOneWidget);
       expect(find.textContaining('Pro'), findsNothing);
       expect(t.takeException(), isNull);
       final dated = await _rig(
@@ -562,7 +568,7 @@ void main() {
       );
       await _show(t, PlanBanner(dated.session));
       expect(find.textContaining('Vanaf 3 maart:'), findsOneWidget);
-      expect(find.text('Bekijk het in de store'), findsOneWidget);
+      expect(find.text('Bekijk het in de winkel'), findsOneWidget);
     },
   );
 
@@ -575,7 +581,7 @@ void main() {
     );
     await _show(t, AccountCenter(session: r.session));
     expect(find.text('Je betaling is mislukt, dus Plus is gestopt.'), findsOneWidget);
-    expect(find.text('Betaling bijwerken'), findsOneWidget);
+    expect(find.text('Betaalmethode bijwerken'), findsOneWidget);
     expect(find.text('Aankopen herstellen'), findsOneWidget);
   });
 
@@ -848,5 +854,66 @@ void main() {
         expect(t.takeException(), isNull);
       },
     );
+  });
+
+  testWidgets('buyer: A pass is about to end: the date, the same pass and its price', (t) async {
+    void pass(FakeBackendServer s) => s
+      ..setPlan('plus', until: DateTime.utc(2026, 12, 21, 12), store: 'google', renews: false)
+      ..setPlacement(
+        'settings',
+        packages: [
+          FakeBackendServer.package(
+            'pass',
+            'pass_30',
+            google: 'pass30',
+            plan: 'plus',
+            subscription: false,
+            days: 30,
+          ),
+        ],
+      );
+    final r = await _rig(t, plan: pass);
+    r.store.addProduct(
+      FakeStoreGateway.product('pass30', price: '€5,99', rawPrice: 5.99, period: null),
+    );
+    await t.runAsync(r.session.onSignedIn);
+    await _show(t, PlanBanner(r.session));
+    expect(find.text('Plus ends on 21 December. Add 30 days for €5,99.'), findsOneWidget);
+    await _tap(t, 'Buy again');
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    expect(r.store.buyCalls.single.product.id, 'pass30');
+  });
+
+  testWidgets('codes, balances and the app\'s own buttons are there only when asked for', (
+    t,
+  ) async {
+    final r = await _rig(
+      t,
+      before: (r) => r.server.currencies = [
+        {'key': 'coins', 'name': 'Coins', 'balance': 1250},
+      ],
+    );
+    await _show(t, AccountCenter(session: r.session));
+    expect(find.text('Redeem a code'), findsNothing);
+    expect(find.text('Your balance'), findsNothing);
+    await _show(
+      t,
+      AccountCenter(
+        key: UniqueKey(),
+        session: r.session,
+        showRedeemCode: true,
+        showBalances: true,
+        actions: [TextButton(onPressed: () {}, child: const Text('Invite a friend'))],
+      ),
+    );
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pumpAndSettle();
+    expect(find.text('Coins: 1,250'), findsOneWidget);
+    expect(find.text('Invite a friend'), findsOneWidget);
+    await _tap(t, 'Redeem a code');
+    expect(r.store.redeemCalls, 1);
+    r.store.redeemResult = false;
+    await _tap(t, 'Redeem a code');
+    expect(find.text('We could not open the store\'s page for codes.'), findsOneWidget);
   });
 }

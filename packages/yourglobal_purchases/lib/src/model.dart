@@ -22,7 +22,8 @@ enum StoreKind {
   /// What `POST …/me/purchases` calls the platform: `android`, `ios`, `macos` or `test`.
   final String platform;
 
-  /// Whose product ids a package names: `google` or `apple` (the test store sells the apple one).
+  /// Whose product ids a package names: `google` or `apple`. The test store sells the apple one, and
+  /// the google one of an app that is not in the App Store.
   final String vendor;
 }
 
@@ -68,6 +69,7 @@ class StoreProduct {
     this.period,
     this.intro,
     this.offerToken,
+    this.offerId,
     this.description = '',
   });
 
@@ -94,6 +96,10 @@ class StoreProduct {
   /// Play's offer token for [intro]; opaque, stays in the gateway.
   final String? offerToken;
 
+  /// The App Store win-back offer [intro] is, when it is one: the App Store said this user may have
+  /// it, and the purchase names it.
+  final String? offerId;
+
   bool get isSubscription => period != null;
 }
 
@@ -113,6 +119,7 @@ class StorePurchase {
     this.accountId,
     this.errorMessage,
     this.needsFinish = false,
+    this.boughtAgain = false,
   });
 
   final String productId;
@@ -132,6 +139,10 @@ class StorePurchase {
   /// The store still waits to be told it was honoured.
   final bool needsFinish;
 
+  /// The product is bought again and again (a day pass, a pack). Finishing it then says that it was
+  /// used up: Google Play sells the same product a second time only after that.
+  final bool boughtAgain;
+
   bool get isSuccessful =>
       status == StorePurchaseStatus.purchased || status == StorePurchaseStatus.restored;
 }
@@ -139,7 +150,14 @@ class StorePurchase {
 /// One package of an offering with what the store says of its product here.
 @immutable
 class PaywallPackage {
-  const PaywallPackage({required this.id, required this.purchase, this.product, this.plan = ''});
+  const PaywallPackage({
+    required this.id,
+    required this.purchase,
+    this.product,
+    this.plan = '',
+    this.days = 0,
+    this.uses = 0,
+  });
 
   /// The offering's id for it: what a paywall component names (`month`, `year`).
   final String id;
@@ -147,8 +165,14 @@ class PaywallPackage {
   /// The manifest's purchase.
   final String purchase;
 
-  /// The plan it gives.
+  /// The plan it gives; empty for a pack.
   final String plan;
+
+  /// How many days a pass lasts; 0 for anything else.
+  final int days;
+
+  /// How many uses a pack gives; 0 for anything else.
+  final int uses;
 
   /// The store's product; null while the store has not answered, or when the store does not sell it
   /// here.
@@ -202,10 +226,18 @@ final class PurchaseDeferred extends PurchaseStatus {
   final int attempts;
 }
 
-/// The backend gave the plan.
+/// The backend gave what was bought: the plan, or the pack.
 final class PurchaseEntitled extends PurchaseStatus {
-  const PurchaseEntitled({this.plan = '', this.provisional = false});
+  const PurchaseEntitled({this.plan = '', this.provisional = false, this.purchase = ''});
+
+  /// The plan's name in the manifest; empty for a pack, which gives no plan.
   final String plan;
+
+  /// The manifest's purchase, when it is known.
+  final String purchase;
+
+  /// Whether a pack was bought, or something else that gives no plan.
+  bool get isPack => plan.isEmpty && purchase.isNotEmpty;
 
   /// Access for up to 24 hours while the store cannot be asked: taken back if the store then
   /// refuses.
@@ -230,6 +262,19 @@ final class PurchaseFailed extends PurchaseStatus {
   final bool cancelled;
 }
 
+/// What a restore found.
+enum RestoreOutcome {
+  /// The store had purchases, and they went to the backend.
+  found,
+
+  /// The store had none for this account.
+  nothing,
+
+  /// The store has purchases that the backend holds under another account: the user signs in to
+  /// that one.
+  anotherAccount,
+}
+
 /// What the paywall view needs from the purchase session, and nothing else. `PurchaseSession`
 /// implements it; a test gives the view a fake one. The view never reaches a gateway, a queue or
 /// the network.
@@ -240,6 +285,13 @@ abstract interface class PaywallHost implements Listenable {
 
   /// What the user reads for [plan], a plan's name in the manifest: `plus` is "Plus".
   String planLabel(String plan);
+
+  /// When the user's running [plan] ends, or null when they have none or it has no end. A pass that
+  /// is bought before then counts from this date.
+  DateTime? planEnds(String plan);
+
+  /// The store of this phone: the place to cancel, and the last day to do it, are the store's.
+  StoreKind get storeKind;
 
   /// The offering's own values, for `{{values.<name>}}`.
   Map<String, Object?> get values;
@@ -275,6 +327,9 @@ abstract interface class PaywallHost implements Listenable {
 
   /// Asks the store for what this account owns and tells the backend.
   Future<void> restore();
+
+  /// What the last [restore] on this paywall found; null before one, and while one runs.
+  RestoreOutcome? get lastRestore;
 
   /// A paywall's buttons.
   void close();

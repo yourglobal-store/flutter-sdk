@@ -3,6 +3,7 @@
 // Every figure comes from the store's own StoreProduct on this phone. The only numbers worked out
 // here are the per-month and per-week amounts, and those are drawn small, labelled "about", and
 // never as the headline of a package (see paywall_packages.dart).
+import 'dart:math' show max;
 import 'dart:ui' show Locale;
 
 import 'package:intl/intl.dart';
@@ -72,6 +73,60 @@ int? savingPercent(List<PaywallPackage> packages, PaywallPackage? target) {
   return saved >= 5 ? saved : null;
 }
 
+/// The day [days] after [from], at the same time of day: a day is not always 24 hours.
+DateTime _later(DateTime from, int days) {
+  final t = from.toLocal();
+  return DateTime(t.year, t.month, t.day + days, t.hour, t.minute);
+}
+
+/// When a free trial of [product] that starts [now] is charged. Only for a trial the store counts in
+/// days or weeks: how long a month is, is the store's own sum. Null for anything else.
+DateTime? firstCharge(StoreProduct product, DateTime now) {
+  final intro = product.intro;
+  if (intro == null || intro.kind != IntroKind.free) return null;
+  final p = IsoPeriod.parse(intro.period);
+  final unit = switch (p?.unit) {
+    'D' => 1,
+    'W' => 7,
+    _ => 0,
+  };
+  return p == null || unit == 0 ? null : _later(now, p.count * unit * max(1, intro.cycles));
+}
+
+/// Whether the store wants a trial cancelled a whole day before it ends, as the App Store does.
+bool wantsADayEarly(StoreKind? store) =>
+    store == StoreKind.appStore || store == StoreKind.macAppStore;
+
+/// The day before which a free trial of [product] is cancelled without paying: the day of the first
+/// charge, and one day earlier where the store wants that.
+DateTime? cancelBefore(StoreProduct product, DateTime now, StoreKind? store) {
+  final charge = firstCharge(product, now);
+  return charge == null || !wantsADayEarly(store) ? charge : _later(charge, -1);
+}
+
+/// When a pass of [days] that is bought [now] ends. It counts from [runsUntil] while a pass of the
+/// same plan still runs until then.
+DateTime? passEnds(int days, DateTime now, DateTime? runsUntil) =>
+    days < 1 ? null : _later(runsUntil != null && runsUntil.isAfter(now) ? runsUntil : now, days);
+
+/// How much money [target] saves in one period of its own against buying the dearest package per
+/// month as often as fits in it. Null where [savingPercent] is.
+double? savingAmount(List<PaywallPackage> packages, PaywallPackage? target) {
+  if (savingPercent(packages, target) == null) return null;
+  final mine = target!.product!;
+  StoreProduct? dearest;
+  for (final p in packages) {
+    final other = p.product;
+    final a = other == null ? null : perMonth(other);
+    if (a != null && (dearest == null || a > perMonth(dearest)!)) dearest = other;
+  }
+  if (dearest == null || dearest.currencyCode != mine.currencyCode) return null;
+  final long = IsoPeriod.parse(mine.period)!, short = IsoPeriod.parse(dearest.period)!;
+  final times = (long.days / short.days + 1e-6).floor();
+  final saved = times * dearest.rawPrice - mine.rawPrice;
+  return times < 1 || saved < 0.005 ? null : saved;
+}
+
 /// Resolves `{{name}}` in a paywall's words.
 class PaywallVars {
   const PaywallVars({
@@ -82,6 +137,9 @@ class PaywallVars {
     required this.appName,
     required this.planName,
     required this.values,
+    required this.now,
+    required this.store,
+    required this.planEnds,
   });
 
   final Locale locale;
@@ -91,23 +149,34 @@ class PaywallVars {
   final String appName;
   final String planName;
   final Map<String, Object?> values;
+  final DateTime now;
+  final StoreKind store;
+
+  /// When the user's running plan ends (`PaywallHost.planEnds`).
+  final DateTime? Function(String plan) planEnds;
 
   static final _re = RegExp(r'\{\{\s*([^{}]*?)\s*\}\}');
 
   /// [text] with each variable of it replaced. [package] is the package the words are about (a
   /// badge on a package is about that one); by default the selected one. A name nobody knows is
-  /// replaced by nothing. With [whole] the text is empty when one of its variables is: "Save
-  /// {{saving}}" says something false when nothing is saved.
+  /// replaced by nothing. With [whole] the text is empty when one of its figures is: "Save
+  /// {{saving}}" says something false when nothing is saved. A one-time purchase has no period, and
+  /// its price without one is still true.
   String resolve(String text, {PaywallPackage? package, bool whole = false}) {
     final pkg = package ?? selectedPackage(packages, selectedId);
     var missing = false;
     final out = text.replaceAllMapped(_re, (m) {
-      final value = _value(m.group(1)!, pkg);
-      if (value.isEmpty) missing = true;
+      final name = m.group(1)!;
+      final value = _value(name, pkg);
+      if (value.isEmpty && !_notFigures.contains(name)) missing = true;
       return value;
     });
     return whole && missing ? '' : out.trim();
   }
+
+  static const _notFigures = {'app', 'plan', 'period'};
+
+  String _date(DateTime? d) => d == null ? '' : strings.date(d, now: now);
 
   String _value(String name, PaywallPackage? pkg) {
     final product = pkg?.product;
@@ -129,10 +198,21 @@ class PaywallVars {
         return intro == null ? '' : strings.duration(intro.period, intro.cycles);
       case 'offer_ends':
         final ends = product?.intro?.endsAt;
-        return ends == null ? '' : strings.date(ends.toLocal());
+        return _date(ends);
+      case 'first_charge':
+        return product == null ? '' : _date(firstCharge(product, now));
+      case 'cancel_by':
+        return product == null ? '' : _date(cancelBefore(product, now, store));
+      case 'pass_ends':
+        return pkg == null || product == null
+            ? ''
+            : _date(passEnds(pkg.days, now, planEnds(pkg.plan)));
       case 'saving':
         final s = savingPercent(packages, pkg);
         return s == null ? '' : '$s%';
+      case 'saving_amount':
+        final v = savingAmount(packages, pkg);
+        return v == null ? '' : formatMoney(v, product!.currencyCode, locale);
       case 'plan':
         return planName;
       case 'app':

@@ -22,7 +22,7 @@ const String _kServerTime = 'yg.server_time';
 const String _kOfferings = 'yg.offerings';
 const String _kPaywallPrefix = 'yg.paywall.';
 
-/// The version of the paywall schema this build draws, asked for at `GET offerings`.
+/// The version of the paywall schema [AppBackend.offerings] asks for when the caller names none.
 const int paywallSchema = 1;
 
 /// Who a call is made as: nobody, this install (a token the backend gave the app on first use), or
@@ -565,22 +565,33 @@ class AppBackend {
 
   /// Checks a purchase the store took for this install: [purchase] is the manifest's id for it,
   /// [platform] `ios` or `android`, [verification] the store's own proof (the StoreKit 2 signed
-  /// transaction, or the Play purchase token). [subject] is the job a consumable is bought for.
+  /// transaction, or the Play purchase token). [subject] is the job a consumable is bought for, and
+  /// [viewId] the paywall view it came from, as in [redeemPass].
+  ///
+  /// In the test store ([platform] `test`) the request also says who is signed in, because only a
+  /// tester can buy there: it throws `app_not_signed_in` when nobody is. [verification] is then the
+  /// app's own name for the purchase; the same name again is the same purchase.
   Future<Map<String, Object?>> verifyPurchase(
     String purchase,
     String platform,
     String verification, {
     String? subject,
-  }) => call(
-    'POST',
-    'purchases',
-    body: {
-      'purchase': purchase,
-      'platform': platform,
-      'verification': verification,
-      'subject': ?subject,
-    },
-  );
+    String? viewId,
+  }) async {
+    await load();
+    return call(
+      'POST',
+      'purchases',
+      body: {
+        'purchase': purchase,
+        'platform': platform,
+        'verification': verification,
+        'subject': ?subject,
+        if (viewId != null && viewId.isNotEmpty) 'view_id': viewId,
+        if (platform == 'test') 'access_token': (await _liveSession()).accessToken,
+      },
+    );
+  }
 
   /// The same for a pass or a subscription the user bought: it is the user's, on every phone they
   /// sign in to. Finish the transaction in the store only after this answers.
@@ -588,8 +599,9 @@ class AppBackend {
   /// [viewId] is the UUID of the paywall view the purchase came from (from [newViewId], and sent
   /// with [recordPaywallView]); the server works out the paywall, placement, offering and
   /// experiment arm from it. Absent when the purchase did not come from a paywall. The test store
-  /// has no proof: [verification] empty is left out, and the server takes the purchase for the
-  /// tester who is signed in.
+  /// has no proof: the server takes the purchase for the tester who is signed in, and
+  /// [verification] is the app's own name for it, so the same pass sent twice gives its days once.
+  /// Empty is left out.
   Future<Map<String, Object?>> redeemPass(
     String purchase,
     String platform,
@@ -670,26 +682,30 @@ class AppBackend {
   /// and is asked again with its tag, so an unchanged one is not sent twice. With no network the
   /// last answer kept is returned, marked [Offerings.stale]. The prices are never here: the store
   /// on the phone names them.
+  ///
+  /// [schema] is the newest version of the paywall document the caller can draw; the answer then
+  /// names the newest live paywall of that version or older. [appVersion] is what a rule on the
+  /// app's version is judged by (`2.4.0`).
   Future<Offerings> offerings({
     List<String> placements = const [],
     String? country,
     String? locale,
     String? appVersion,
+    int schema = paywallSchema,
   }) async {
     await load();
     final query = <String, Object>{
-      // The schema this build draws: each placement then names the newest live paywall it can draw
-      // whole.
-      'paywall_schema': '$paywallSchema',
+      'paywall_schema': '$schema',
       if (placements.isNotEmpty) 'placement': placements,
       'country': ?country,
       'locale': ?locale,
       'app_version': ?appVersion,
     };
     // The key says who asked and what: a kept answer of another user, or of other placements, is
-    // not this one.
+    // not this one. The app's version is not in it: after an update the last answer is still the best
+    // there is without a network, and its tag is of what it says.
     final key =
-        '${_session?.id ?? 'install'}|${(placements.toList()..sort()).join(',')}|${country ?? ''}|${locale ?? ''}|${appVersion ?? ''}';
+        '${_session?.id ?? 'install'}|${(placements.toList()..sort()).join(',')}|${country ?? ''}|${locale ?? ''}|';
     Map<String, Object?>? kept;
     try {
       final raw = await _storage.read(_kOfferings);
@@ -1001,19 +1017,7 @@ class AppBackend {
         await _ensureInstall();
         headers['authorization'] = 'Bearer $_token';
       case Credential.user:
-        var s = _session;
-        if (s == null) throw YourGlobalAppError(401, 'app_not_signed_in', 'Sign in first.');
-        if (!s.expiresAt.isAfter(_now().add(const Duration(seconds: 30)))) {
-          s = await refreshSession();
-        }
-        if (s == null) {
-          throw YourGlobalAppError(
-            401,
-            'app_not_signed_in',
-            'The sign-in has ended. Sign in again.',
-          );
-        }
-        headers['authorization'] = 'Bearer ${s.accessToken}';
+        headers['authorization'] = 'Bearer ${(await _liveSession()).accessToken}';
     }
     final uri = _base.replace(
       path: '/v1/apps/$handle/$app/$path',
@@ -1025,6 +1029,18 @@ class AppBackend {
       req.body = jsonEncode(body);
     }
     return _http.send(req).then(http.Response.fromStream).timeout(timeout);
+  }
+
+  /// The sign-in with an access token that still runs, renewed when it is about to end. Throws
+  /// `app_not_signed_in` when nobody is signed in or the sign-in has ended.
+  Future<AppSession> _liveSession() async {
+    var s = _session;
+    if (s == null) throw YourGlobalAppError(401, 'app_not_signed_in', 'Sign in first.');
+    if (!s.expiresAt.isAfter(_now().add(const Duration(seconds: 30)))) s = await refreshSession();
+    if (s == null) {
+      throw YourGlobalAppError(401, 'app_not_signed_in', 'The sign-in has ended. Sign in again.');
+    }
+    return s;
   }
 
   /// An install token, made or renewed when it is missing or ends within a day; calls at once wait

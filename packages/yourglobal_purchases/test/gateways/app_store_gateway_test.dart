@@ -51,6 +51,17 @@ class FakeAppStorePort implements AppStorePort {
     return value;
   }
 
+  /// The win-back offers this user may have, by `product/offer`; a missing key throws.
+  final Map<String, bool> winBack = {};
+  int codeSheets = 0;
+
+  @override
+  Future<bool> isWinBackOfferEligible(String productId, String offerId) async =>
+      winBack['$productId/$offerId'] ?? (throw PlatformException(code: 'no_answer'));
+
+  @override
+  Future<void> presentCodeSheet() async => codeSheets++;
+
   @override
   Future<bool> buy(PurchaseParam param) async {
     if (buyThrows) throw PlatformException(code: 'boom', message: 'failed for $jws');
@@ -581,5 +592,52 @@ void main() {
       expect(port.manageShown, 0);
       expect(launched, [fix, Uri.parse('https://apps.apple.com/account/subscriptions')]);
     });
+  });
+
+  test(
+    'a win-back offer is on the product only when the App Store says this user may have it',
+    () async {
+      final back = SK2SubscriptionOffer(
+        id: 'come_back',
+        price: 0.99,
+        type: SK2SubscriptionOfferType.winBack,
+        period: const SK2SubscriptionPeriod(value: 1, unit: SK2SubscriptionPeriodUnit.month),
+        periodCount: 1,
+        paymentMode: SK2SubscriptionOfferPaymentMode.payUpFront,
+      );
+      port.response = ProductDetailsResponse(
+        productDetails: [
+          product('plus.month', offers: [back]),
+        ],
+        notFoundIDs: const [],
+      );
+      final plain = (await gateway.queryProducts({'plus.month'})).single;
+      expect(plain.intro, isNull);
+      expect(
+        await gateway.withOffer('plus.month', 'come_back'),
+        isNull,
+        reason: 'no answer: no offer',
+      );
+      port.winBack['plus.month/come_back'] = false;
+      expect(await gateway.withOffer('plus.month', 'come_back'), isNull);
+      port.winBack['plus.month/come_back'] = true;
+      final cheap = (await gateway.withOffer('plus.month', 'come_back'))!;
+      expect(cheap.intro!.price, '€0,99');
+      await gateway.buy(cheap);
+      await gateway.buy(plain);
+      expect((port.buys.first as Sk2PurchaseParam).winBackOfferId, 'come_back');
+      expect(port.buys.last, isNot(isA<Sk2PurchaseParam>()));
+    },
+  );
+
+  test('a code: Apple\'s sheet on an iPhone, the store\'s page on a Mac', () async {
+    expect(await gateway.redeemCode(), isTrue);
+    expect(port.codeSheets, 1);
+    expect(launched, isEmpty);
+    final mac = make(kind: StoreKind.macAppStore);
+    addTearDown(mac.dispose);
+    expect(await mac.redeemCode(), isTrue);
+    expect(port.codeSheets, 1);
+    expect(launched.single.host, 'apps.apple.com');
   });
 }

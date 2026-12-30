@@ -386,6 +386,22 @@ void main() {
     expect(fake.to('POST', 'me/purchases').single.headers['authorization'], 'Bearer access-1');
   });
 
+  test('a pack in the test store says who the tester is, and no other purchase does', () async {
+    final b = make();
+    await expectLater(
+      b.verifyPurchase('hints', 'test', 'test-1'),
+      throwsA(isA<YourGlobalAppError>().having((e) => e.code, 'code', 'app_not_signed_in')),
+    );
+    expect(fake.to('POST', 'purchases'), isEmpty);
+    await b.verifyEmailCode('ada@example.com', '123456');
+    await b.verifyPurchase('hints', 'test', 'test-1');
+    final sent = fake.to('POST', 'purchases').single;
+    expect(sent.headers['authorization'], 'Bearer install-1');
+    expect(jsonDecode(sent.body), containsPair('access_token', 'access-1'));
+    await b.verifyPurchase('hints', 'android', 'play-token');
+    expect(fake.to('POST', 'purchases').last.body, isNot(contains('access')));
+  });
+
   test('a phone is registered for the user, and signing out ends the sign-in everywhere', () async {
     final b = make();
     await b.verifyEmailCode('ada@example.com', '123456');

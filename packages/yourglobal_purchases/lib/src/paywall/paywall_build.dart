@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:yourglobal_app/yourglobal_app.dart' show conditionHolds;
 
+import 'paywall_app_part.dart';
 import 'paywall_basic.dart';
 import 'paywall_document.dart';
 import 'paywall_env.dart';
@@ -86,6 +87,7 @@ Widget? buildNode(BuildContext context, PaywallEnv env, PaywallNode node, String
     'text' => buildText(context, env, node),
     'image' => buildImage(context, env, node),
     'video' => buildVideo(context, env, node),
+    'app_part' => buildAppPart(context, env, node),
     'icon' => buildIcon(context, env, node),
     'features' => buildFeatures(context, env, node, path),
     'timeline' => buildTimeline(context, env, node, path),

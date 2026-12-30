@@ -1,3 +1,11 @@
+## 0.6.0
+
+- `Placement` has `onClose` (a second offering, for a user who closes the first) and `limit`. `OfferingPackage` has
+  `uses`, `consumable`, `appleOffer`, `belongsToUser` and `boughtAgain`.
+- `offerings` takes `schema`, the newest version of a paywall that your app can draw.
+- `verifyPurchase` takes `viewId`, the paywall a purchase came from, and takes a pack that a tester buys in our test
+  store.
+
 ## 0.5.2
 
 - The packages are now at `https://github.com/yourglobal-store/yg-flutter-sdk`. For this package alone, the old address

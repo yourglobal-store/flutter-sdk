@@ -42,5 +42,5 @@ export 'src/entitlements.dart'
         PriceChange,
         entitlementText,
         mlDsa65Verify;
-export 'src/offerings.dart' show OfferingPackage, Offerings, Placement;
+export 'src/offerings.dart' show OfferingPackage, Offerings, Placement, ShowLimit;
 export 'src/storage.dart' show AppStorage, MemoryStorage;

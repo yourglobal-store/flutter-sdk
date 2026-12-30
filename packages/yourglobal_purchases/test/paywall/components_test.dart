@@ -101,7 +101,7 @@ void main() {
   setUpAll(loadTestFonts);
 
   testWidgets(
-    'a document with all 17 components, an unknown one and an unknown property draws the rest, with no exception',
+    'a document with all 18 components, an unknown one and an unknown property draws the rest, with no exception',
     (tester) async {
       final doc = fixture();
       final types = <String>{};
@@ -116,7 +116,7 @@ void main() {
       for (final n in [...doc.steps.single.body, ...doc.steps.single.foot]) {
         collect(n);
       }
-      expect(knownComponents.length, 17);
+      expect(knownComponents.length, 18);
       expect(types, containsAll(knownComponents.keys));
       expect(doc.steps.single.body.where((n) => !n.known).map((n) => n.type), ['hologram']);
       expect(doc.steps.single.body.expand((n) => n.unknownProps), ['sparkle']);
@@ -134,6 +134,7 @@ void main() {
       final shown = allText(tester).toSet();
       for (final t in [
         'Everything, unlocked',
+        'Your own plants, drawn by the app',
         'A lead line',
         'First feature',
         'with a note',

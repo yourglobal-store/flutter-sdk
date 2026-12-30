@@ -45,8 +45,13 @@ class _WindowsillState extends State<Windowsill> {
     final session = widget.session;
     if (_count >= _free) {
       // Opens the paywall of this placement, unless the user has Plus already.
-      await presentPaywallIfNeeded(context, session: session, placement: 'add_plant', plan: 'plus');
-      if (!mounted || !session.view.value.isActive('plus')) return;
+      final outcome = await presentPaywallIfNeeded(
+        context,
+        session: session,
+        placement: 'add_plant',
+        plan: 'plus',
+      );
+      if (!mounted || !outcome.unlocked) return;
     }
     setState(() => _count++);
   }

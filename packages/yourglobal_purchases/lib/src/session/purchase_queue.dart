@@ -20,7 +20,7 @@ import 'package:yourglobal_app/yourglobal_app.dart' show AppStorage;
 
 import '../model.dart';
 
-/// One paid purchase waiting for the backend.
+/// One paid purchase waiting for the backend, or for the store to hear that it was honoured.
 class QueuedPurchase {
   const QueuedPurchase({
     required this.productId,
@@ -38,6 +38,11 @@ class QueuedPurchase {
     this.anotherAccount = false,
     this.viewId,
     this.attemptId = '',
+    this.held = false,
+    this.boughtAgain = false,
+    this.bought = false,
+    this.honoured = false,
+    this.subject,
   });
 
   final String productId;
@@ -71,6 +76,24 @@ class QueuedPurchase {
   /// did not come from a paywall.
   final String? viewId;
 
+  /// It is held by this install and not by a user: a pack, or something unlocked once. It goes to
+  /// `POST purchases` and needs nobody signed in.
+  final bool held;
+
+  /// The product is bought again and again, so the store is told that this one was used up. Kept
+  /// here, because the package may be gone from the offering by the time the backend answers.
+  final bool boughtAgain;
+
+  /// This phone bought it, as opposed to a renewal or a restore the store handed over.
+  final bool bought;
+
+  /// The backend honoured it: the user has what they paid for. It is only kept because the store
+  /// could not be told yet, and that is asked again without a word to the user.
+  final bool honoured;
+
+  /// The job of the app it was bought for, for a purchase that is for one result.
+  final String? subject;
+
   /// The number the backend kept the refused attempt under, when it said one: what a support
   /// conversation carries instead of [reference].
   final String attemptId;
@@ -88,6 +111,9 @@ class QueuedPurchase {
     String? refusalCode,
     bool? anotherAccount,
     String? attemptId,
+    bool? boughtAgain,
+    bool? bought,
+    bool? honoured,
   }) => QueuedPurchase(
     productId: productId,
     proof: proof,
@@ -104,6 +130,11 @@ class QueuedPurchase {
     anotherAccount: anotherAccount ?? this.anotherAccount,
     viewId: viewId,
     attemptId: attemptId ?? this.attemptId,
+    held: held,
+    boughtAgain: boughtAgain ?? this.boughtAgain,
+    bought: bought ?? this.bought,
+    honoured: honoured ?? this.honoured,
+    subject: subject,
   );
 
   /// What the gateway needs to finish it: the proof is the gateway's own.
@@ -115,6 +146,7 @@ class QueuedPurchase {
     orderId: orderId,
     accountId: accountId,
     needsFinish: true,
+    boughtAgain: boughtAgain,
   );
 
   Map<String, Object?> toJson() => {
@@ -133,6 +165,11 @@ class QueuedPurchase {
     if (anotherAccount) 'another_account': true,
     if (viewId != null) 'view_id': viewId,
     if (attemptId.isNotEmpty) 'attempt_id': attemptId,
+    if (held) 'held': true,
+    if (boughtAgain) 'bought_again': true,
+    if (bought) 'bought': true,
+    if (honoured) 'honoured': true,
+    if (subject != null) 'subject': subject,
   };
 
   static QueuedPurchase? fromJson(Object? v) {
@@ -160,13 +197,18 @@ class QueuedPurchase {
       anotherAccount: v['another_account'] == true,
       viewId: v['view_id'] as String?,
       attemptId: v['attempt_id'] as String? ?? '',
+      held: v['held'] == true,
+      boughtAgain: v['bought_again'] == true,
+      bought: v['bought'] == true,
+      honoured: v['honoured'] == true,
+      subject: v['subject'] as String?,
     );
   }
 
   /// Says what it is and how it stands. Never the proof.
   @override
   String toString() =>
-      'QueuedPurchase($productId via ${store.name}, ref $reference, attempts $attempts${refused ? ', refused $refusalCode' : ''})';
+      'QueuedPurchase($productId via ${store.name}, ref $reference, attempts $attempts${refused ? ', refused $refusalCode' : ''}${honoured ? ', honoured' : ''})';
 }
 
 /// The durable list. One instance per session; reads once, writes through, one write at a time.
@@ -185,6 +227,12 @@ class PurchaseQueue {
 
   /// What waits, oldest first.
   List<QueuedPurchase> get items => List.unmodifiable(_items);
+
+  /// What the backend has not answered: paid for, and neither honoured nor refused.
+  List<QueuedPurchase> get unanswered => [
+    for (final q in _items)
+      if (!q.refused && !q.honoured) q,
+  ];
 
   /// The store purchase the user's plan stands on, as last seen: what a plan change replaces. A
   /// proof, kept here only.
@@ -234,9 +282,13 @@ class PurchaseQueue {
     required DateTime now,
     String? purchase,
     String? viewId,
+    bool held = false,
+    bool boughtAgain = false,
+    bool bought = false,
+    String? subject,
   }) async {
-    final held = _items.where((i) => i.proof == p.proof).firstOrNull;
-    if (held != null) return held;
+    final before = _items.where((i) => i.proof == p.proof).firstOrNull;
+    if (before != null) return before;
     final q = QueuedPurchase(
       productId: p.productId,
       proof: p.proof,
@@ -247,6 +299,10 @@ class PurchaseQueue {
       orderId: p.orderId,
       accountId: p.accountId,
       viewId: viewId,
+      held: held,
+      boughtAgain: boughtAgain,
+      bought: bought,
+      subject: subject,
     );
     _items.add(q);
     await _persist();

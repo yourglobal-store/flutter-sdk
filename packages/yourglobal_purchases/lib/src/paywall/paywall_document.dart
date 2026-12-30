@@ -7,8 +7,9 @@
 // is `drawable == false`, and the app shows its built-in one.
 import 'dart:ui' show Color, Locale;
 
-/// The newest schema this build draws. A document of a newer one is `drawable == false`.
-const int supportedSchema = 1;
+/// The newest schema this build draws. A document of a newer one is `drawable == false`. Version 2
+/// added `app_part` and the figures `pass_ends`, `first_charge`, `cancel_by` and `saving_amount`.
+const int supportedSchema = 2;
 
 /// The components this build draws, with the properties each knows (besides `id`, `when` and
 /// `type`, which all know).
@@ -28,6 +29,7 @@ const Map<String, Set<String>> knownComponents = {
   'packages': {'layout', 'per_month', 'badges'},
   'purchase': {'words', 'words_trial'},
   'button': {'words', 'action', 'url', 'look'},
+  'app_part': {'name', 'words'},
   'divider': <String>{},
   'space': {'size'},
 };
@@ -339,6 +341,32 @@ class PaywallDocument {
 
   /// Whether this build can draw it: not of a newer schema, and with a screen to draw.
   bool get drawable => schema <= supportedSchema && steps.isNotEmpty;
+
+  /// The pictures of the first screen, in the order they are drawn: what a phone fetches before the
+  /// paywall is opened.
+  List<String> firstPictures({required bool dark}) {
+    final out = <String>{};
+    void walk(List<PaywallNode> nodes) {
+      for (final n in nodes) {
+        final asset = switch (n.type) {
+          'image' => dark ? (n.text('asset_dark') ?? n.text('asset')) : n.text('asset'),
+          'video' => n.text('poster'),
+          _ => null,
+        };
+        if (asset != null) out.add(asset);
+        walk(n.children);
+        for (final i in n.items) {
+          walk(i.children);
+        }
+      }
+    }
+
+    if (steps.isNotEmpty) {
+      walk(steps.first.body);
+      walk(steps.first.foot);
+    }
+    return out.toList();
+  }
 
   Color colour(String name, bool dark) =>
       (theme[name] ?? _defaultTheme[name] ?? _defaultTheme['text']!).of(dark);

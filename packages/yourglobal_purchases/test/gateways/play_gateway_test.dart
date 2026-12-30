@@ -52,6 +52,15 @@ class FakePlayPort implements PlayStorePort {
   @override
   Future<void> completePurchase(PurchaseDetails details) async => completed.add(details);
 
+  final List<PurchaseDetails> consumed = [];
+  BillingResponse consumeAnswer = BillingResponse.ok;
+
+  @override
+  Future<BillingResponse> consumePurchase(PurchaseDetails details) async {
+    consumed.add(details);
+    return consumeAnswer;
+  }
+
   @override
   Future<void> restorePurchases() async => restores++;
 
@@ -83,10 +92,11 @@ SubscriptionOfferDetailsWrapper offer(
   String offerToken,
   List<PricingPhaseWrapper> phases, {
   String? offerId,
+  List<String> tags = const [],
 }) => SubscriptionOfferDetailsWrapper(
   basePlanId: basePlan,
   offerId: offerId,
-  offerTags: const [],
+  offerTags: tags,
   offerIdToken: offerToken,
   pricingPhases: phases,
 );
@@ -283,7 +293,7 @@ void main() {
     });
 
     test(
-      'the offer the catalog names is the one taken, and an offer Play does not list leaves the choice to Play',
+      'the offer a package names is the one it gets, and one Play does not list to this user is none',
       () async {
         port.response = ProductDetailsResponse(
           productDetails: [
@@ -312,12 +322,49 @@ void main() {
           ],
           notFoundIDs: const [],
         );
-        gateway.offerIds = {'plus': 'launch'};
-        expect((await gateway.queryProducts({'plus'})).single.offerToken, 'named');
-        gateway.offerIds = {'plus': 'gone'};
         expect((await gateway.queryProducts({'plus'})).single.offerToken, 'first');
+        final named = await gateway.withOffer('plus', 'launch');
+        expect(named!.offerToken, 'named');
+        expect(named.intro!.price, '€0,99');
+        expect(await gateway.withOffer('plus', 'gone'), isNull);
+        expect(await gateway.withOffer('never-asked', 'launch'), isNull);
       },
     );
+
+    test('an offer tagged yg-by-name is for nobody until a package names it', () async {
+      port.response = ProductDetailsResponse(
+        productDetails: [
+          subscription('plus', [
+            offer('monthly', 'base', [phase()]),
+            offer(
+              'monthly',
+              'for-who-left',
+              [
+                phase(
+                  micros: 990000,
+                  price: '€0,99',
+                  cycles: 1,
+                  mode: RecurrenceMode.finiteRecurring,
+                ),
+                phase(),
+              ],
+              offerId: 'back',
+              tags: ['yg-by-name'],
+            ),
+          ]),
+        ],
+        notFoundIDs: const [],
+      );
+      final plain = (await gateway.queryProducts({'plus'})).single;
+      expect(plain.intro, isNull, reason: 'Play lists it to everybody; the seller did not mean it');
+      expect(plain.offerToken, 'base');
+      final named = await gateway.withOffer('plus', 'back');
+      expect(named!.intro!.price, '€0,99');
+      // The first paywall keeps the plain price after the second offer was asked for.
+      await gateway.buy(plain);
+      await gateway.buy(named);
+      expect(port.buys.map((b) => b.offerToken), ['base', 'for-who-left']);
+    });
 
     test('two base plans of one product each take their own named offer', () async {
       final month = OfferingPackage.of({
@@ -334,25 +381,28 @@ void main() {
         'google_base_plan': 'yearly',
         'google_offer': 'b',
       });
+      final less = phase(
+        micros: 990000,
+        price: '€0,99',
+        cycles: 1,
+        mode: RecurrenceMode.finiteRecurring,
+      );
       expect([month.google, year.google], ['plus:monthly', 'plus:yearly']);
       expect(OfferingPackage.of(month.toJson()).google, 'plus:monthly');
       port.response = ProductDetailsResponse(
         productDetails: [
           subscription('plus', [
             offer('monthly', 'm-base', [phase()]),
-            offer('monthly', 'm-a', [phase()], offerId: 'a'),
+            offer('monthly', 'm-a', [less, phase()], offerId: 'a'),
             offer('yearly', 'y-base', [phase()]),
-            offer('yearly', 'y-b', [phase()], offerId: 'b'),
+            offer('yearly', 'y-b', [less, phase()], offerId: 'b'),
           ]),
         ],
         notFoundIDs: const [],
       );
-      gateway.offerIds = {month.google: month.googleOffer, year.google: year.googleOffer};
-      final byId = {
-        for (final p in await gateway.queryProducts({month.google, year.google}))
-          p.id: p.offerToken,
-      };
-      expect(byId, {'plus:monthly': 'm-a', 'plus:yearly': 'y-b'});
+      await gateway.queryProducts({month.google, year.google});
+      expect((await gateway.withOffer(month.google, month.googleOffer))!.offerToken, 'm-a');
+      expect((await gateway.withOffer(year.google, year.googleOffer))!.offerToken, 'y-b');
     });
 
     test(
@@ -628,6 +678,71 @@ void main() {
       expect(port.completed, hasLength(1));
       await gateway.finish(seen.single);
       expect(port.completed, hasLength(1));
+    });
+
+    test('a day pass is used up, so that Play sells it again', () async {
+      final seen = <StorePurchase>[];
+      final sub = gateway.purchases.listen(seen.add);
+      addTearDown(sub.cancel);
+      port.updates.add([purchase()]);
+      await settle();
+      final pass = StorePurchase(
+        productId: seen.single.productId,
+        proof: seen.single.proof,
+        status: seen.single.status,
+        store: seen.single.store,
+        needsFinish: true,
+        boughtAgain: true,
+      );
+      port.consumeAnswer = BillingResponse.serviceUnavailable;
+      await expectLater(
+        gateway.finish(pass),
+        throwsA(isA<StoreQueryException>()),
+        reason: 'the session keeps it and tries again',
+      );
+      port.consumeAnswer = BillingResponse.ok;
+      await gateway.finish(pass);
+      await gateway.finish(pass);
+      expect(port.consumed, hasLength(2), reason: 'one that failed, one that did not, no third');
+      expect(port.completed, isEmpty, reason: 'using it up acknowledges it too');
+    });
+
+    test('after a restart the purchase is built again from its token', () async {
+      // Nothing is in the gateway's memory: the queue on disk is all there is.
+      const pass = StorePurchase(
+        productId: 'pass_30',
+        proof: token,
+        status: StorePurchaseStatus.purchased,
+        store: StoreKind.play,
+        needsFinish: true,
+        boughtAgain: true,
+      );
+      port.consumeAnswer = BillingResponse.itemNotOwned;
+      await gateway.finish(pass);
+      expect(port.consumed.single.productID, 'pass_30');
+      expect(port.consumed.single.verificationData.serverVerificationData, token);
+
+      const ever = StorePurchase(
+        productId: 'ever',
+        proof: 'tok-ever',
+        status: StorePurchaseStatus.purchased,
+        store: StoreKind.play,
+        needsFinish: true,
+      );
+      await gateway.finish(ever);
+      final sent = port.completed.single as GooglePlayPurchaseDetails;
+      expect(sent.verificationData.serverVerificationData, 'tok-ever');
+      expect(sent.billingClientPurchase.isAcknowledged, isFalse, reason: 'or the plugin skips it');
+    });
+
+    test('Play that says the product is still held is asked for it', () async {
+      final sub = gateway.purchases.listen((_) {});
+      addTearDown(sub.cancel);
+      port.updates.add([
+        purchase(status: PurchaseStatus.error, errorMessage: '${BillingResponse.itemAlreadyOwned}'),
+      ]);
+      await settle();
+      expect(port.restores, 1);
     });
 
     test('a purchase the gateway never saw is not acknowledged', () async {

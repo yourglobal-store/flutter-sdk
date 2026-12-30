@@ -22,6 +22,9 @@
 //  * The plugin gives an offer's price as a number only. A paid introductory price is therefore
 //    written in the shape of the product's own formatted price; when that cannot be done, the offer
 //    is left out. A free trial needs no price.
+//  * A win-back offer is in the same list with type `winBack`. The App Store decides who may have it
+//    (`isWinBackOfferEligible`) and takes it off the price itself when the purchase names it. It
+//    needs no signature. Only a package that names one asks for it.
 //  * `showManageSubscriptions` is not supported on macOS: there the fallback address is used.
 
 import 'dart:async';
@@ -49,6 +52,13 @@ abstract class AppStorePort {
 
   /// Whether this user may take the product's introductory offer. Throws when the store cannot say.
   Future<bool> isIntroOfferEligible(String productId);
+
+  /// Whether this user may have the product's win-back offer [offerId]. Throws when the store cannot
+  /// say.
+  Future<bool> isWinBackOfferEligible(String productId, String offerId);
+
+  /// Apple's own sheet to type an offer code in. Not on a Mac.
+  Future<void> presentCodeSheet();
   Future<bool> buy(PurchaseParam param);
   Future<void> completePurchase(PurchaseDetails details);
   Future<void> restorePurchases();
@@ -82,6 +92,15 @@ class PluginAppStorePort implements AppStorePort {
       SK2Product.isIntroductoryOfferEligible(productId);
 
   @override
+  Future<bool> isWinBackOfferEligible(String productId, String offerId) =>
+      SK2Product.isWinBackOfferEligible(productId, offerId);
+
+  @override
+  Future<void> presentCodeSheet() => _iap
+      .getPlatformAddition<InAppPurchaseStoreKitPlatformAddition>()
+      .presentCodeRedemptionSheet();
+
+  @override
   Future<bool> buy(PurchaseParam param) => _iap.buyNonConsumable(purchaseParam: param);
 
   @override
@@ -98,7 +117,7 @@ class PluginAppStorePort implements AppStorePort {
       _iap.getPlatformAddition<InAppPurchaseStoreKitPlatformAddition>().showManageSubscriptions();
 }
 
-class AppStoreGateway implements StoreGateway {
+class AppStoreGateway implements StoreGateway, NamesOffers, RedeemsCodes {
   /// [kind] is [StoreKind.macAppStore] when the build runs on macOS and [StoreKind.appStore]
   /// otherwise, unless given.
   AppStoreGateway({AppStorePort? port, StoreKind? kind, Future<bool> Function(Uri url)? launch})
@@ -181,6 +200,42 @@ class AppStoreGateway implements StoreGateway {
     );
   }
 
+  /// The product with the win-back offer [offerId], only when the App Store says THIS user may have
+  /// it. Any doubt is no offer: they then see the normal price.
+  @override
+  Future<StoreProduct?> withOffer(String productId, String offerId) async {
+    final details = _details[productId];
+    final subscription = details is AppStoreProduct2Details
+        ? details.sk2Product.subscription
+        : null;
+    if (details == null || subscription == null) return null;
+    final offer = subscription.promotionalOffers
+        .where((o) => o.type == SK2SubscriptionOfferType.winBack && o.id == offerId)
+        .firstOrNull;
+    if (offer == null) return null;
+    try {
+      if (!await _port.isWinBackOfferEligible(productId, offerId)) return null;
+    } on Object {
+      return null;
+    }
+    final intro = _offerOf(details, offer);
+    if (intro == null) return null;
+    return StoreProduct(
+      id: details.id,
+      title: details.title,
+      description: details.description,
+      price: details.price,
+      rawPrice: details.rawPrice,
+      currencyCode: details.currencyCode,
+      period: isoPeriod(
+        subscription.subscriptionPeriod.value,
+        subscription.subscriptionPeriod.unit,
+      ),
+      intro: intro,
+      offerId: offerId,
+    );
+  }
+
   /// The introductory offer, only when the store says THIS user may take it. Any doubt is no offer.
   Future<IntroOffer?> _introFor(ProductDetails details, SK2SubscriptionInfo subscription) async {
     SK2SubscriptionOffer? offer;
@@ -196,7 +251,11 @@ class AppStoreGateway implements StoreGateway {
     } on Object {
       return null; // eligibility cannot be read: no trial words is the safe side
     }
+    return _offerOf(details, offer);
+  }
 
+  /// An offer in words the paywall can draw, or null when its price cannot be written faithfully.
+  static IntroOffer? _offerOf(ProductDetails details, SK2SubscriptionOffer offer) {
     final period = isoPeriod(offer.period.value, offer.period.unit);
     final cycles = offer.periodCount < 1 ? 1 : offer.periodCount;
     switch (offer.paymentMode) {
@@ -246,9 +305,17 @@ class AppStoreGateway implements StoreGateway {
     }
     // A plan change is just the other product: the same subscription group makes Apple change it,
     // so [replacing] is not used.
+    final account = appAccountTokenFor(accountId);
+    final offer = product.offerId;
     try {
       return await _port.buy(
-        PurchaseParam(productDetails: details, applicationUserName: appAccountTokenFor(accountId)),
+        offer == null
+            ? PurchaseParam(productDetails: details, applicationUserName: account)
+            : Sk2PurchaseParam(
+                productDetails: details,
+                applicationUserName: account,
+                winBackOfferId: offer,
+              ),
       );
     } on PlatformException {
       return false;
@@ -263,6 +330,25 @@ class AppStoreGateway implements StoreGateway {
     final details = _toFinish.remove(purchase.proof);
     if (details == null || details.purchaseID == null) return;
     await _port.completePurchase(details);
+  }
+
+  /// Apple's own sheet on an iPhone; a Mac has none, so the App Store's page opens there. What the
+  /// code gives arrives as a purchase.
+  @override
+  Future<bool> redeemCode() async {
+    if (kind != StoreKind.macAppStore) {
+      try {
+        await _port.presentCodeSheet();
+        return true;
+      } on Object {
+        // The page is the next best thing.
+      }
+    }
+    try {
+      return await _launch(Uri.https('apps.apple.com', '/redeem'));
+    } on Object {
+      return false;
+    }
   }
 
   /// On StoreKit 2 this is `Transaction.currentEntitlements`, sent again on the purchase stream as

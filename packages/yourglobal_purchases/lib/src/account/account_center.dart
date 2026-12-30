@@ -5,6 +5,7 @@
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import '../material_scope.dart';
 import '../model.dart';
@@ -22,6 +23,9 @@ class AccountCenter extends StatefulWidget {
     this.onContactSupport,
     this.supportButton,
     this.onSubscribe,
+    this.showRedeemCode = false,
+    this.showBalances = false,
+    this.actions = const [],
   });
 
   final PurchaseSession session;
@@ -37,12 +41,23 @@ class AccountCenter extends StatefulWidget {
   /// open its paywall). Without it the words are drawn with no button.
   final void Function(String plan)? onSubscribe;
 
+  /// Draws "Redeem a code", which opens the store's own place for it. Set it when you hand out offer
+  /// codes in App Store Connect or promo codes in the Play Console.
+  final bool showRedeemCode;
+
+  /// Draws the user's coins and credits, for an app that has them.
+  final bool showBalances;
+
+  /// Buttons of the app's own, drawn after Restore purchases.
+  final List<Widget> actions;
+
   @override
   State<AccountCenter> createState() => _AccountCenterState();
 }
 
 class _AccountCenterState extends State<AccountCenter> {
   bool _restoring = false;
+  bool _codeFailed = false;
 
   PurchaseSession get s => widget.session;
 
@@ -50,6 +65,11 @@ class _AccountCenterState extends State<AccountCenter> {
     setState(() => _restoring = true);
     await s.restore();
     if (mounted) setState(() => _restoring = false);
+  }
+
+  Future<void> _redeem() async {
+    final ok = await s.redeemCode();
+    if (mounted) setState(() => _codeFailed = !ok);
   }
 
   @override
@@ -141,19 +161,28 @@ class _AccountCenterState extends State<AccountCenter> {
                 ),
               ),
             ],
+            if (widget.showBalances) _Balances(s),
             const Divider(height: 32),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 OutlinedButton(onPressed: _restoring ? null : _restore, child: Text(t.restore)),
+                if (widget.showRedeemCode && s.canRedeemCode)
+                  OutlinedButton(onPressed: _redeem, child: Text(t.redeemCode)),
                 if (s.canRequestRefund)
                   OutlinedButton(
                     onPressed: () => s.openLink(PurchaseSession.refundUri),
                     child: Text(t.refund),
                   ),
+                ...widget.actions,
               ],
             ),
+            if (_codeFailed)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Semantics(liveRegion: true, child: Text(t.redeemFailed)),
+              ),
             if (s.lastRestore != null && !refused)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -177,6 +206,74 @@ class _AccountCenterState extends State<AccountCenter> {
           ],
         );
       },
+    );
+  }
+}
+
+/// The user's coins and credits, asked for when it is drawn and again after each purchase. Nothing
+/// while there is no answer, and nothing for a user who has none.
+class _Balances extends StatefulWidget {
+  const _Balances(this.session);
+
+  final PurchaseSession session;
+
+  @override
+  State<_Balances> createState() => _BalancesState();
+}
+
+class _BalancesState extends State<_Balances> {
+  List<({String key, String name, int balance})> _held = const [];
+  late PurchaseStatus _last = widget.session.status;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.addListener(_changed);
+    _ask();
+  }
+
+  @override
+  void dispose() {
+    widget.session.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    final now = widget.session.status;
+    if (now is PurchaseEntitled && _last is! PurchaseEntitled) _ask();
+    _last = now;
+  }
+
+  Future<void> _ask() async {
+    final held = await widget.session.balances();
+    if (mounted) setState(() => _held = held);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_held.isEmpty) return const SizedBox.shrink();
+    final t = accountStringsFor(context, widget.session);
+    String amount(int n) {
+      try {
+        return NumberFormat.decimalPattern(t.language).format(n);
+      } catch (_) {
+        return '$n';
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 4,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(t.balances, style: Theme.of(context).textTheme.titleMedium),
+          ),
+          for (final c in _held) Text('${c.name.isEmpty ? c.key : c.name}: ${amount(c.balance)}'),
+        ],
+      ),
     );
   }
 }

@@ -61,9 +61,10 @@ Widget? buildStack(BuildContext context, PaywallEnv env, PaywallNode node, Strin
   );
 }
 
-/// Words in a role. Nothing when the document has no text for the key in any language.
+/// Words in a role. Nothing when the document has no text for the key in any language, and nothing
+/// when a figure in it has nothing to say: "Free until {{first_charge}}" is not true without one.
 Widget? buildText(BuildContext context, PaywallEnv env, PaywallNode node) {
-  final text = env.words(node.text('words'));
+  final text = env.words(node.text('words'), whole: true);
   if (text.isEmpty) return null;
   final role = node.text('role') ?? 'body';
   final colour = env.colours.named(node.text('colour'), env.colours.text);
@@ -137,7 +138,8 @@ Widget? buildImage(BuildContext context, PaywallEnv env, PaywallNode node) {
 }
 
 /// The poster of a film with a play mark. Playing needs a video plugin this package does not depend
-/// on, so a tap hands the film's address to the app's own [PaywallEnv.onPlayVideo]. With none, a
+/// on, so a tap puts the app's own [PaywallEnv.videoPlayer] in its place, or hands the film's address
+/// to [PaywallEnv.onPlayVideo]. With neither, a
 /// film of the store opens in the browser through the host, which is the one place a user leaves
 /// the app by a paywall's own picture; with no way to make an address, there is no play mark and no
 /// tap.
@@ -166,7 +168,8 @@ Widget? buildVideo(BuildContext context, PaywallEnv env, PaywallNode node) {
     ],
   );
   final label = alt.isEmpty ? env.strings.playVideo : '${env.strings.playVideo}: $alt';
-  final clipped = ClipRRect(borderRadius: BorderRadius.circular(12), child: poster);
+  Widget round(Widget child) => ClipRRect(borderRadius: BorderRadius.circular(12), child: child);
+  final clipped = round(poster);
   if (!playable) {
     return Semantics(
       image: true,
@@ -174,14 +177,42 @@ Widget? buildVideo(BuildContext context, PaywallEnv env, PaywallNode node) {
       child: ExcludeSemantics(child: clipped),
     );
   }
-  return Semantics(
+  Widget still(VoidCallback onTap) => Semantics(
     button: true,
     label: label,
-    onTap: () => _playVideo(env, asset, url),
+    onTap: onTap,
     child: ExcludeSemantics(
-      child: GestureDetector(onTap: () => _playVideo(env, asset, url), child: clipped),
+      child: GestureDetector(onTap: onTap, child: clipped),
     ),
   );
+  final player = env.videoPlayer;
+  if (player != null && https && !env.picking) {
+    return _Film(
+      key: ValueKey('paywall-film-$asset'),
+      still: still,
+      playing: (context) => round(AspectRatio(aspectRatio: ratio, child: player(context, url))),
+    );
+  }
+  return still(() => _playVideo(env, asset, url));
+}
+
+/// A film the app plays in the paywall: its picture until it is tapped, then the app's player.
+class _Film extends StatefulWidget {
+  const _Film({super.key, required this.still, required this.playing});
+
+  final Widget Function(VoidCallback onTap) still;
+  final WidgetBuilder playing;
+
+  @override
+  State<_Film> createState() => _FilmState();
+}
+
+class _FilmState extends State<_Film> {
+  bool _playing = false;
+
+  @override
+  Widget build(BuildContext context) =>
+      _playing ? widget.playing(context) : widget.still(() => setState(() => _playing = true));
 }
 
 void _playVideo(PaywallEnv env, String asset, Uri? url) {
@@ -209,9 +240,9 @@ Widget? buildFeatures(BuildContext context, PaywallEnv env, PaywallNode node, St
   final rows = <Widget>[];
   for (var i = 0; i < node.items.length; i++) {
     final item = node.items[i];
-    final words = env.words(item.text('words'));
+    final words = env.words(item.text('words'), whole: true);
     if (words.isEmpty) continue;
-    final note = env.words(item.text('note'));
+    final note = env.words(item.text('note'), whole: true);
     final row = MergeSemantics(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,15 +279,15 @@ Widget? buildFeatures(BuildContext context, PaywallEnv env, PaywallNode node, St
 Widget? buildTimeline(BuildContext context, PaywallEnv env, PaywallNode node, String path) {
   final shown = <int>[
     for (var i = 0; i < node.items.length; i++)
-      if (env.words(node.items[i].text('words')).isNotEmpty) i,
+      if (env.words(node.items[i].text('words'), whole: true).isNotEmpty) i,
   ];
   if (shown.isEmpty) return null;
   final rows = <Widget>[];
   for (final i in shown) {
     final item = node.items[i];
     final last = i == shown.last;
-    final words = env.words(item.text('words'));
-    final note = env.words(item.text('note'));
+    final words = env.words(item.text('words'), whole: true);
+    final note = env.words(item.text('note'), whole: true);
     final row = MergeSemantics(
       child: IntrinsicHeight(
         child: Row(
@@ -311,9 +342,9 @@ Widget? buildTimeline(BuildContext context, PaywallEnv env, PaywallNode node, St
 }
 
 Widget? buildQuote(BuildContext context, PaywallEnv env, PaywallNode node) {
-  final words = env.words(node.text('words'));
+  final words = env.words(node.text('words'), whole: true);
   if (words.isEmpty) return null;
-  final author = env.words(node.text('author'));
+  final author = env.words(node.text('author'), whole: true);
   final stars = (node.number('stars') ?? 0).round().clamp(0, 5);
   return Container(
     padding: const EdgeInsets.all(16),

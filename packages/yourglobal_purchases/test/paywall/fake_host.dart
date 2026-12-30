@@ -15,6 +15,15 @@ class FakePaywallHost extends ChangeNotifier implements PaywallHost {
   String planName = 'Plus';
   @override
   String planLabel(String plan) => plan.toLowerCase() == planName.toLowerCase() ? planName : plan;
+
+  /// When each running plan ends.
+  Map<String, DateTime> ends = {};
+  @override
+  DateTime? planEnds(String plan) => ends[plan];
+  @override
+  StoreKind storeKind = StoreKind.play;
+  @override
+  RestoreOutcome? lastRestore;
   @override
   Map<String, Object?> values = {};
   @override
